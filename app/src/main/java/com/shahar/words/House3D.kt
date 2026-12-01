@@ -88,6 +88,7 @@ fun House3D(modifier: Modifier, buddyRooms: Map<String, Int>) {
                         say = { id, line ->
                             view.evaluateJavascript("window.house && house.say(${JSONObject.quote(id)}, ${JSONObject.quote(line)})", null)
                         },
+                        world = worldJson(),
                     ),
                     "Android",
                 )
@@ -119,9 +120,17 @@ fun House3D(modifier: Modifier, buddyRooms: Map<String, Int>) {
             w.evaluateJavascript("window.house && house.setState(${JSONObject.quote(json)})", null)
         }
     }
+    // The room / street / other-house buttons under the house turn the camera.
+    LaunchedEffect(ready, web) {
+        val w = web ?: return@LaunchedEffect
+        if (!ready) return@LaunchedEffect
+        snapshotFlow { HouseCam.request }.collect { r ->
+            if (r != null) w.evaluateJavascript("window.house && house.${r.first}", null)
+        }
+    }
 }
 
-private fun hex(c: Color): String = String.format("#%06X", c.toArgb() and 0xFFFFFF)
+fun hex(c: Color): String = String.format("#%06X", c.toArgb() and 0xFFFFFF)
 
 private fun houseJson(buddyRooms: Map<String, Int>, asleep: Boolean): String {
     val o = JSONObject()
@@ -148,12 +157,29 @@ private fun houseJson(buddyRooms: Map<String, Int>, asleep: Boolean): String {
         if (!p.gx.isNaN() && !p.gz.isNaN()) it.put("gx", p.gx.toDouble()).put("gz", p.gz.toDouble())
         items.put(it)
     }
-    o.put("items", items)
     val buddies = JSONArray()
     ownedBuddies().forEach { b ->
         val main = b.id == Store.starter
         buddies.put(JSONObject().put("id", b.id).put("main", main).put("room", if (main) Store.room else buddyRooms[b.id] ?: Store.room))
     }
+    // The neighbour's house: their walls, things and friends (h = 1). The page puts them in their house
+    // on the street; nothing of theirs can be moved from here.
+    Neighbors.house?.let { n ->
+        n.walls.forEach { walls.put(wallHex(it)) }
+        n.items.forEach { (key, p) ->
+            if (!p.inRoom) return@forEach
+            val item = shopItemOf(key) ?: return@forEach
+            val it = JSONObject().put("id", "o:$key").put("model", item.id).put("h", 1).put("room", p.room)
+                .put("x", p.x.toDouble()).put("y", p.y.toDouble()).put("rot", p.rot).put("inRoom", true)
+            if (!p.gx.isNaN() && !p.gz.isNaN()) it.put("gx", p.gx.toDouble()).put("gz", p.gz.toDouble())
+            items.put(it)
+        }
+        n.owned().forEach { b ->
+            val id = "o:${b.id}"
+            buddies.put(JSONObject().put("id", id).put("model", b.id).put("h", 1).put("main", false).put("room", buddyRooms[id] ?: 2))
+        }
+    }
+    o.put("items", items)
     o.put("buddies", buddies)
     return o.toString()
 }
@@ -165,7 +191,12 @@ class HouseBridge(
     private val onReady: () -> Unit,
     private val onError: (String) -> Unit,
     private val say: (String, String) -> Unit,
+    /** Who lives on the street (worked out when the page was made). */
+    private val world: String = "",
 ) {
+    @JavascriptInterface
+    fun world(): String = world
+
     /** Which house template to draw. Asked by the page before it draws anything. */
     @JavascriptInterface
     fun layout(): String = layoutId
@@ -192,14 +223,32 @@ class HouseBridge(
 
     @JavascriptInterface
     fun onFocus(room: Int) {
+        if (room !in ROOMS.indices) return
         main.post { Store.goToRoom(room) }
     }
 
     @JavascriptInterface
     fun onTapBuddy(id: String) {
         main.post {
-            val b = ALL_BUDDIES.firstOrNull { it.id == id } ?: return@post
-            say(id, "${b.he}: " + boniLines().random())
+            val guest = id.startsWith("o:")
+            val b = ALL_BUDDIES.firstOrNull { it.id == id.removePrefix("o:").removePrefix("t:") } ?: return@post
+            val lines = if (id.startsWith("t:")) townLines()
+                else Neighbors.house?.takeIf { guest }?.let { visitLines(it) } ?: boniLines()
+            say(id, "${b.he}: " + lines.random())
         }
     }
+}
+
+fun wallHex(id: String): String = hex((WALLS.firstOrNull { it.id == id } ?: WALLS[0]).color)
+
+/** Requests from the buttons under the house to the 3D page (camera, picking a friend, going to a house). */
+object HouseCam {
+    var request by mutableStateOf<Pair<String, Long>?>(null)
+    private fun send(call: String) { request = call to System.nanoTime() }
+    /** "street", "h0" (own house), "h1" (the neighbour's), "r2" (a room). */
+    fun look(where: String) = send("look(${JSONObject.quote(where)})")
+    /** Choose one of your friends and fly to it. */
+    fun pick(id: String) = send("pick(${JSONObject.quote(id)})")
+    /** The friend you control walks to house h and goes in. */
+    fun goTo(h: Int) = send("goTo($h)")
 }

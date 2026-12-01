@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { boxesGroup, boxesBounds, hashStr, rng } from './voxel.js';
 import { ITEM_MODELS, ITEM_META, SEATS } from './items.js';
 import { makeCharacter, pose, CHAR_IDS } from './chars.js';
-import { ROOMS, HOUSE, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES } from './world.js';
+import { ROOMS, HOUSE, HOME, HOUSES, STREET, TOWN, houseOf, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES } from './world.js';
 import { makeBlocker, findPath, BODY } from './nav.js';
+import { createTraffic } from './town.js';
 
 const params = new URLSearchParams(location.search);
 const thumb = params.get('thumb');
@@ -38,7 +39,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.3, 600);
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0xc9a37a, 1.5));
 const sun = new THREE.DirectionalLight(0xffffff, 1.9);
@@ -167,10 +168,11 @@ function startHouse() {
   scene.fog = new THREE.Fog('#BFE6FF', 45, 90);
   const world = buildWorld(scene);
   const HC = HOUSE_CENTER;
-  const span = Math.max(HOUSE.x1 - HOUSE.x0, HOUSE.z1 - HOUSE.z0);
+  const span = Math.max(HOME.x1 - HOME.x0, HOME.z1 - HOME.z0);
   const sh = Math.max(18, span * 0.75 + 2);
-  sun.position.set(HC.x + 8, 30, HC.z + 14);
-  sun.target.position.set(HC.x, 0, HC.z);
+  // The sun (and its shadows) follow what you look at, so a long street keeps sharp shadows.
+  const sunAt = (x, z) => { sun.position.set(x + 8, 30, z + 14); sun.target.position.set(x, 0, z); };
+  sunAt(HC.x, HC.z);
   sun.shadow.camera.left = -sh; sun.shadow.camera.right = sh;
   sun.shadow.camera.top = sh; sun.shadow.camera.bottom = -sh;
   sun.shadow.camera.near = 5; sun.shadow.camera.far = 80;
@@ -182,6 +184,10 @@ function startHouse() {
   const cam = { yaw: 0.55, pitch: 0.9, dist: 13, target: roomCenter(0).setY(0.6) };
   const goal = { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, target: cam.target.clone() };
   let focusRoom = 0;
+  let follow = null; // a friend the camera follows while it walks somewhere
+  const traffic = createTraffic(scene);
+  // Zoomed all the way out you see the whole town.
+  const MAX_DIST = Math.max(34, Math.max(HOUSE.x1 - HOUSE.x0, HOUSE.z1 - HOUSE.z0) * 1.05);
   let overview = false;
 
   function placeCamera() {
@@ -198,7 +204,7 @@ function startHouse() {
     focusRoom = room;
     overview = false;
     goal.target.copy(roomCenter(room)).setY(0.6);
-    goal.dist = room === 4 ? 17 : 12.5;
+    goal.dist = ROOMS[room].street ? 20 : ROOMS[room].garden ? 17 : 12.5;
     if (instant) { cam.target.copy(goal.target); cam.dist = goal.dist; }
   }
 
@@ -211,7 +217,8 @@ function startHouse() {
     // Where an item stood in the old flat picture of the room, turned into a spot in the 3D room.
     const r = ROOMS[it.room] || ROOMS[0];
     const meta = ITEM_META[mid(it)] || {};
-    const gift = it.id === mid(it) && giftSpot(it.id);
+    const first = HOUSES[houseOf(it.room)] ? HOUSES[houseOf(it.room)].first : 0;
+    const gift = it.id.replace(/^o:/, '') === mid(it) && giftSpot(mid(it), first);
     if (gift && roomAt(gift.x, gift.z) === it.room) return gift;
     const fx = Math.min(1, Math.max(0, (it.x || 0) / 0.85));
     const fy = Math.min(1, Math.max(0, (it.y || 0) / 0.85));
@@ -257,6 +264,9 @@ function startHouse() {
       x = Math.min(r.x1 - hx - 0.17, Math.max(r.x0 + hx + 0.17, x));
       z = Math.min(r.z1 - hz - 0.17, Math.max(r.z0 + hz + 0.17, z));
       if (r.x1 - r.x0 < hx * 2 + 0.34) x = (r.x0 + r.x1) / 2;
+      // Nothing may stand in front of the garden gate, or nobody could get out to the street.
+      const gate = r.garden && !meta.fly ? DOORS.find((d) => d.gate && d.a === room) : null;
+      if (gate && Math.abs(x - gate.p) < hx + 1.0 && z + hz > gate.c - 1.4) z = gate.c - 1.4 - hz;
       const y = meta.fly || meta.wall ? 1.7 : meta.small ? surfaceAt(x, z) : 0;
       obj.position.set(x, y, z);
       obj.rotation.y = ((data.rot || 0) * Math.PI) / 2;
@@ -311,6 +321,8 @@ function startHouse() {
         items.set(it.id, rec);
       }
       if ((dragging && dragging.rec === rec) || rolling.has(rec)) continue;
+      // Someone else's things only move here (a kicked ball), never from the app: keep where they are.
+      if (it.locked && rec.data.locked && rec.x != null) continue;
       rec.data = it;
       layoutItem(rec);
     }
@@ -373,7 +385,7 @@ function startHouse() {
       keep.add(b.id);
       let c = chars.get(b.id);
       if (!c) {
-        const ch = makeCharacter(b.id);
+        const ch = makeCharacter(b.model || b.id);
         const holder = new THREE.Group();
         holder.add(ch.root);
         holder.userData = { kind: 'char', id: b.id };
@@ -390,6 +402,9 @@ function startHouse() {
       }
       c.main = b.main;
       c.index = i;
+      // Another kid's friends: you can talk to them, but not walk them around.
+      c.guest = !!b.locked;
+      if (b.town) { c.town = true; c.awake = true; }
       if (c.room !== b.room) {
         // The app moved this friend to another room (the first friend follows the room you look at).
         c.room = b.room;
@@ -407,7 +422,7 @@ function startHouse() {
       }
     });
     for (const [id, c] of chars) {
-      if (!keep.has(id)) {
+      if (!keep.has(id) && !c.town) {
         charParent.remove(c.holder);
         if (c.bubble) c.bubble.remove();
         chars.delete(id);
@@ -691,9 +706,12 @@ function startHouse() {
       const h = dt / steps;
       let nx = rec.x + v.x * h, nz = rec.z + v.z * h;
       if (free) {
-        if (b.blocked(nx, rec.z)) { v.x = -v.x * 0.65; nx = rec.x; }
-        if (b.blocked(nx, nz)) { v.z = -v.z * 0.65; nz = rec.z; }
-        if (b.blocked(nx, nz)) { nx = rec.x; nz = rec.z; }
+        // A ball stays in its own house and garden (the gate bounces it back, it never rolls to the street).
+        const home = houseOf(rec.room);
+        const stop = (x, z) => b.blocked(x, z) || houseOf(roomAt(x, z)) !== home;
+        if (stop(nx, rec.z)) { v.x = -v.x * 0.65; nx = rec.x; }
+        if (stop(nx, nz)) { v.z = -v.z * 0.65; nz = rec.z; }
+        if (stop(nx, nz)) { nx = rec.x; nz = rec.z; }
       }
       // A goal: in through the front is a goal, from the sides or back it bounces off.
       for (const g of goals) {
@@ -827,7 +845,7 @@ function startHouse() {
     if (gesture.type === 'pinch' && pointers.size >= 2) {
       const [a, b] = [...pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      goal.dist = Math.min(34, Math.max(4, (gesture.dist * gesture.d) / Math.max(d, 1)));
+      goal.dist = Math.min(MAX_DIST, Math.max(4, (gesture.dist * gesture.d) / Math.max(d, 1)));
       cam.dist = goal.dist;
       // Two fingers moving together slide the view.
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
@@ -841,7 +859,7 @@ function startHouse() {
       if (Math.hypot(e.clientX - gesture.x0, e.clientY - gesture.y0) < 10) return;
       gesture.moved = true;
       const h = gesture.hit;
-      const draggable = h && h.kind === 'item' && !selected;
+      const draggable = h && h.kind === 'item' && !selected && !(items.get(h.id) && items.get(h.id).data.locked);
       if (draggable) startDrag(h);
       else gesture.type = 'turn';
     }
@@ -865,10 +883,11 @@ function startHouse() {
   el.addEventListener('pointercancel', up);
   el.addEventListener('wheel', (e) => {
     e.preventDefault();
-    goal.dist = Math.min(34, Math.max(4, goal.dist * (e.deltaY > 0 ? 1.1 : 0.9)));
+    goal.dist = Math.min(MAX_DIST, Math.max(4, goal.dist * (e.deltaY > 0 ? 1.1 : 0.9)));
   }, { passive: false });
 
   function pan(dx, dy) {
+    follow = null;
     const k = cam.dist * 0.0018;
     const right = new THREE.Vector3(Math.cos(cam.yaw), 0, -Math.sin(cam.yaw));
     const fwd = new THREE.Vector3(-Math.sin(cam.yaw), 0, -Math.cos(cam.yaw));
@@ -879,6 +898,11 @@ function startHouse() {
   }
 
   function onTap(hit, x, y) {
+    if (hit && hit.kind === 'char' && chars.get(hit.id) && chars.get(hit.id).guest) {
+      // Someone else's friend: says hello (and turns to the friend you are walking, if any).
+      bridge.onTapBuddy(hit.id);
+      return;
+    }
     if (hit && hit.kind === 'char') {
       if (selected === hit.id) { select(null); return; }
       select(hit.id);
@@ -904,7 +928,7 @@ function startHouse() {
       if (p) {
         const r = roomAt(p.x, p.z);
         if (r >= 0 && lastTap.id === 'floor' + r && now - lastTap.t < 350) {
-          bridge.onFocus(r);
+          if (houseOf(r) === 0) bridge.onFocus(r);
           focusOn(r);
           lastTap = { id: null, t: 0 };
           return;
@@ -913,8 +937,9 @@ function startHouse() {
       }
       return;
     }
+    const locked = items.get(hit.id) && items.get(hit.id).data.locked;
     const now = performance.now();
-    if (lastTap.id === hit.id && now - lastTap.t < 350) {
+    if (!locked && lastTap.id === hit.id && now - lastTap.t < 350) {
       clearTimeout(tapTimer);
       lastTap = { id: null, t: 0 };
       bridge.onStore(hit.id);
@@ -935,6 +960,7 @@ function startHouse() {
         return;
       }
       if (meta.wall && !ROOMS[rec.room].garden) return;
+      if (rec.data.locked) return; // someone else's: only to look at (and sit on, and kick)
       const on = itemsOn(rec);
       rec.data = { ...rec.data, rot: ((rec.data.rot || 0) + 1) % 4, gx: rec.x, gz: rec.z };
       layoutItem(rec);
@@ -964,8 +990,10 @@ function startHouse() {
     if (!dragging) return;
     const p = floorPoint(x, y);
     if (!p) return;
-    const nx = Math.min(HOUSE.x1 - 0.3, Math.max(HOUSE.x0 + 0.3, p.x + dragging.dx));
-    const nz = Math.min(HOUSE.z1 - 0.3, Math.max(HOUSE.z0 + 0.3, p.z + dragging.dz));
+    const nx = Math.min(HOME.x1 - 0.3, Math.max(HOME.x0 + 0.3, p.x + dragging.dx));
+    const nz = Math.min(HOME.z1 - 0.3, Math.max(HOME.z0 + 0.3, p.z + dragging.dz));
+    // Your things stay in your own house.
+    if (houseOf(roomAt(nx, nz)) !== 0) return;
     const rec = dragging.rec;
     rec.data = { ...rec.data, gx: nx, gz: nz };
     layoutItem(rec);
@@ -998,8 +1026,13 @@ function startHouse() {
   }
 
   function report(rec) {
+    if (rec.data.locked) { rec.data = { ...rec.data, gx: rec.x, gz: rec.z }; return; }
     rec.data = { ...rec.data, gx: rec.x, gz: rec.z, room: rec.room };
-    bridge.onMoved(rec.data.id, rec.x, rec.z, rec.data.rot || 0, rec.room);
+    // The app keeps spots as in the house template: undo the street turn (if this house has one).
+    const H = HOUSES[0];
+    let x = rec.x - H.ox, z = rec.z - H.oz, rot = rec.data.rot || 0;
+    if (H.turn) { const q = H.turn.back(x, z); x = q.x; z = q.z; rot = (rot + 4 - H.turn.rot) % 4; }
+    bridge.onMoved(rec.data.id, x, z, rot, rec.room);
   }
 
   // ---------- Choosing a friend: a ring under its feet, and a joystick to walk it ----------
@@ -1110,7 +1143,11 @@ function startHouse() {
   let wallsUp = false;
   try { wallsUp = localStorage.getItem('wallsUp') === '1'; } catch (e) { /* no storage */ }
   btn('➕', 'zoom in', () => { goal.dist = Math.max(4, goal.dist * 0.75); });
-  btn('➖', 'zoom out', () => { goal.dist = Math.min(Math.max(34, span * 1.6), goal.dist * 1.33); });
+  btn('➖', 'zoom out', () => {
+    goal.dist = Math.min(Math.max(MAX_DIST, span * 1.6), goal.dist * 1.33);
+    // All the way out: look at the middle of the town from high up.
+    if (goal.dist >= MAX_DIST - 0.5 && STREET >= 0) { goal.target.set((HOUSE.x0 + HOUSE.x1) / 2, 0.6, (HOUSE.z0 + HOUSE.z1) / 2); goal.pitch = Math.max(goal.pitch, 1.0); }
+  });
   btn('🔄', 'turn', () => { goal.yaw += Math.PI / 2; });
   btn('🏠', 'whole house', () => {
     if (overview) { focusOn(focusRoom); return; }
@@ -1150,7 +1187,23 @@ function startHouse() {
     cam.dist += (goal.dist - cam.dist) * k;
     cam.target.lerp(goal.target, k);
     placeCamera();
-    updateWalls(world, camera.position, cam.target, dt, wallsUp);
+    if (STREET >= 0) sunAt(Math.round(cam.target.x / 4) * 4, Math.round(cam.target.z / 4) * 4);
+    // The friend you control: the chosen one, or else your first friend. Its house has no roof.
+    const ctl = chars.get(selected) || [...chars.values()].find((c) => c.main);
+    const inside = ctl ? houseOf(roomAt(ctl.holder.position.x, ctl.holder.position.z)) : 0;
+    updateWalls(world, camera.position, cam.target, dt, wallsUp, inside);
+    const people = [];
+    for (const c of chars.values()) people.push({ x: c.holder.position.x, z: c.holder.position.z });
+    traffic.update(dt, people);
+    // Following a friend that walks somewhere from the panels.
+    if (follow) {
+      const fc = chars.get(follow);
+      if (!fc || (!fc.path.length && !fc.task)) follow = null;
+      else goal.target.set(fc.holder.position.x, 0.6, fc.holder.position.z);
+    }
+    // Far away (the whole town): no fog in the way.
+    scene.fog.near = 45 + cam.dist * 1.5;
+    scene.fog.far = 90 + cam.dist * 3;
 
     // Wall items hide when their wall is lowered.
     for (const rec of items.values()) {
@@ -1230,7 +1283,7 @@ function startHouse() {
             // Off to sit down or kick the ball.
           } else if (!c.main && !(c.stayT > 0) && selected !== c.id) {
             const here = roomAt(c.holder.position.x, c.holder.position.z);
-            const to = randomSpotIn(here >= 0 ? here : c.room);
+            const to = randomSpotIn(c.town && here >= 0 ? nextTownRoom(here) : here >= 0 ? here : c.room);
             c.path = planWay(c, to.x, to.z) || [];
           } else {
             // The first friend turns to look at you.
@@ -1337,7 +1390,87 @@ function startHouse() {
     },
     say,
     focus(room) { focusOn(room); },
+    /** The kid picked one of their friends in the panel: choose it and fly the camera to it. */
+    pick(id) {
+      const c = chars.get(id);
+      if (!c) return;
+      select(id);
+      overview = false;
+      goal.target.set(c.holder.position.x, 0.6, c.holder.position.z);
+      goal.dist = Math.min(goal.dist, 13);
+      say(id, '👋', true);
+    },
+    /** The houses panel: the chosen friend (or your first friend) walks to that house and goes in. */
+    goTo(h) {
+      const H = HOUSES[h];
+      const c = chars.get(selected) || [...chars.values()].find((q) => q.main);
+      if (!H || !c) return false;
+      // The living room, or else any room of that house that is not the garden.
+      const rooms = ROOMS.map((r, i) => i).filter((i) => ROOMS[i].house === h && !ROOMS[i].garden);
+      const target = rooms.find((i) => ROOMS[i].kind === 2) ?? rooms[0];
+      const to = roomCenter(target);
+      if (!sendTo(c, to.x, to.z)) return false;
+      follow = c.id;
+      overview = false;
+      goal.dist = Math.min(Math.max(goal.dist, 14), 18);
+      return true;
+    },
+    /** Look at the street ("street") or at a whole house ("h0", "h1"...). */
+    look(where) {
+      overview = false;
+      if (/^r\d+$/.test(where)) { focusOn(Number(where.slice(1))); return; }
+      if (where === 'street' && STREET >= 0) {
+        const r = ROOMS[STREET];
+        goal.target.set(Math.min(r.x1 - 8, Math.max(r.x0 + 8, cam.target.x)), 0.6, r.z0 + 3);
+        goal.dist = 22;
+        goal.pitch = Math.max(goal.pitch, 0.8);
+        return;
+      }
+      const H = HOUSES[Number(String(where).slice(1))];
+      if (!H) return;
+      goal.target.set((H.x0 + H.x1) / 2, 0.6, (H.z0 + H.z1) / 2);
+      goal.dist = Math.max(26, Math.max(H.x1 - H.x0, H.z1 - H.z0) * 1.15);
+      goal.pitch = Math.max(goal.pitch, 0.9);
+    },
   };
+  /**
+   * Things of another house (h = 1, 2...) come with that house's own room numbers and spots:
+   * move them to where that house stands on the street. They can't be moved by hand (locked).
+   */
+  // People of the town: they stroll along the streets and in the park, and say hello when tapped.
+  const TOWN_FOLK = STREET >= 0 ? ['police_g', 'teacher_b', 'builder_g', 'manager_b', 'dancer_g', 'fire_b', 'pilot_g', 'noam'].map((m, k) => ({
+    id: 't:' + m, model: m, main: false, locked: true, town: true,
+    room: k % 3 === 0 && TOWN.park >= 0 ? TOWN.park : TOWN.roads[(k * 3) % TOWN.roads.length],
+  })) : [];
+  /** Where a town person may walk next: this street, a street or park next to it. */
+  function nextTownRoom(here) {
+    const opts = [here];
+    for (const d of DOORS) {
+      const o = d.a === here ? d.b : d.b === here ? d.a : -1;
+      if (o >= 0 && (ROOMS[o].street || ROOMS[o].park)) opts.push(o);
+    }
+    return opts[Math.floor(Math.random() * opts.length)];
+  }
+  function inWorld(list) {
+    const out = [];
+    for (const it of list) {
+      if (it.town) { out.push(it); continue; }
+      const H = HOUSES[it.h || 0];
+      if (!H) continue;
+      const o = { ...it };
+      if (it.h) { o.room = (it.room || 0) + H.first; o.locked = true; }
+      const isItem = 'inRoom' in it;
+      // A house turned to stand along the street: its spots and its things turn with it.
+      if (isItem && H.turn) o.rot = ((o.rot || 0) + H.turn.rot) % 4;
+      if (isItem && o.gx != null && o.gz != null && !isNaN(o.gx) && !isNaN(o.gz)) {
+        const q = H.turn ? H.turn.to(o.gx, o.gz) : { x: o.gx, z: o.gz };
+        o.gx = q.x + H.ox;
+        o.gz = q.z + H.oz;
+      }
+      out.push(o);
+    }
+    return out;
+  }
   function applyState(s) {
     {
       if (s.walls) world.setWallColors(s.walls);
@@ -1347,8 +1480,8 @@ function startHouse() {
         focusOn(s.room, lastRoom < 0);
         lastRoom = s.room;
       }
-      syncItems(s.items || []);
-      syncChars(s.buddies || []);
+      syncItems(inWorld(s.items || []));
+      syncChars(inWorld(s.buddies || []).concat(TOWN_FOLK));
     }
   }
   window.house = house;
@@ -1366,6 +1499,11 @@ function startHouse() {
       items: all.filter((id) => params.get('items') !== 'none').map((id) => ({ id, room: roomOf[id] ?? 4, x: R() * 0.85, y: ITEM_META[id]?.wall ? 0.2 : 0.6 + R() * 0.25, inRoom: true })),
       buddies: (params.get('buddies') || 'boni,mika,pitzi,blocky,astro,wizard_g').split(',').map((id, i) => ({ id, room: i === 0 ? Number(params.get('room') || 0) : i % 5, main: i === 0 })),
     };
+    if (HOUSES.length > 1) {
+      // The neighbour's house: a few things and friends, in that house's own room numbers.
+      ['sofa', 'tv', 'bed', 'table', 'ball', 'goal', 'chair', 'bathtub'].forEach((m, k) => demoState.items.push({ id: 'o:' + m, model: m, h: 1, room: { sofa: 2, tv: 2, bed: 0, table: 1, ball: 4, goal: 4, chair: 1, bathtub: 3 }[m], x: R() * 0.85, y: 0.6, inRoom: true }));
+      ['astro', 'goli', 'kubi'].forEach((m, k) => demoState.buddies.push({ id: 'o:' + m, model: m, h: 1, room: [2, 4, 0][k], main: false }));
+    }
     house.setState(demoState);
     window.__debug = {
       project(id) {
@@ -1389,6 +1527,9 @@ function startHouse() {
       place(id, x, z, rot = 0) { const r = items.get(id); if (!r) return; r.data = { ...r.data, gx: x, gz: z, rot }; layoutItem(r); refreshSurfaces(); },
       placeChar(id, x, z) { const c = chars.get(id); if (c) { c.holder.position.set(x, 0, z); c.path = []; c.stayT = 99; } },
       hit(x, y) { const h = hitTest(x, y); return h && { kind: h.kind, id: h.id }; },
+      select(id) { select(id); },
+      tapFloor(x, z) { const c = chars.get(selected); return c ? sendTo(c, x, z) : false; },
+      world: () => ({ houses: HOUSES.map((h) => ({ x0: h.x0, x1: h.x1, z0: h.z0, z1: h.z1, first: h.first, garden: h.garden })), street: STREET >= 0 ? ROOMS[STREET] : null }),
     };
   }
   if (params.get('yaw')) { goal.yaw = cam.yaw = Number(params.get('yaw')); }
