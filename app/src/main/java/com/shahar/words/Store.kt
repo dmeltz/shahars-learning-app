@@ -225,6 +225,11 @@ object Store {
             prefs.edit().putBoolean("giftedInit", true).putLong("examDay", examDay).apply()
         }
         englishPaused = p == TOMER && prefs.getBoolean("englishPaused", false)
+        // The gifted test (30.11.2026) is over: once, bring Tomer's English back. A parent can pause it again.
+        if (p == TOMER && !prefs.getBoolean("englishBackAfterGifted", false)) {
+            englishPaused = false
+            prefs.edit().putBoolean("englishBackAfterGifted", true).putBoolean("englishPaused", false).apply()
+        }
         reminderHour = prefs.getInt("remH", 17)
         reminderMinute = prefs.getInt("remM", 0)
         val defaultWalls = listOf("cream", "cream", "cream", "sky", "cream")
@@ -567,11 +572,8 @@ object Store {
     /** True when the player can't be switched on this device. */
     val locked: Boolean get() = deviceLock != null
 
-    /** Tomer's tablet setup turns English off completely (no parent pause needed). */
-    val englishLockedOff: Boolean get() = isTomer && deviceLock == TOMER
-
-    /** Tomer's test-prep screen is the main thing while English is paused or locked off. */
-    val prepFirst: Boolean get() = isTomer && (englishPaused || deviceLock == TOMER)
+    /** Tomer's test-prep screen is the main thing only while a parent has paused his English. */
+    val prepFirst: Boolean get() = isTomer && englishPaused
 
     fun setReminder(h: Int, m: Int) {
         reminderHour = h

@@ -261,7 +261,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
             BigButton("🧠 הכנה למבחן המחוננים", Color(0xFF3F7CF5)) { go(Screen.Prep) }
         }
         if (Store.prepFirst) {
-            Text(if (Store.englishLockedOff) "עכשיו מתאמנים למבחן המחוננים! 🧠" else "האנגלית בהפסקה עד אחרי המבחן. עכשיו מתאמנים למבחן! 🧠", fontSize = 15.sp, color = Ink, textAlign = TextAlign.Center)
+            Text("האנגלית בהפסקה. עכשיו מתאמנים למבחן! 🧠", fontSize = 15.sp, color = Ink, textAlign = TextAlign.Center)
         } else Column(Modifier.fillMaxWidth()) {
             Text(Store.g("את כבר יודעת", "אתה כבר יודע") + " $known מתוך ${Store.words.size} מילים", fontSize = 16.sp, color = Ink)
             Spacer(Modifier.height(6.dp))
@@ -482,7 +482,7 @@ fun PickStarterScreen(onPicked: () -> Unit) {
     }
 }
 
-/** Parent-only: whose device this is. Once set, the kid can't switch player or turn on the other track. */
+/** Parent-only: whose device this is. Once set, the kid can't switch player. */
 @Composable
 fun DeviceSettings() {
     val ctx = LocalContext.current
@@ -491,7 +491,7 @@ fun DeviceSettings() {
     Text(
         when {
             Store.deviceLock == SHAHAR -> "זה המכשיר של שחר: רק הכנה למבחן באנגלית. אי אפשר להחליף שחקן."
-            Store.deviceLock == TOMER -> "זה המכשיר של תומר: רק הכנה למבחן המחוננים. אנגלית לא זמינה כרגע. אי אפשר להחליף שחקן."
+            Store.deviceLock == TOMER -> "זה המכשיר של תומר: אנגלית, קריאה וחשבון. אי אפשר להחליף שחקן."
             Store.parentDevice -> "מכשיר של הורים: אפשר להחליף בין שחר לתומר, ובדיקת העדכונים מציעה גם גרסאות ניסוי 🧪."
             else -> "מכשיר משותף: אפשר להחליף בין שחר לתומר."
         },
@@ -508,7 +508,7 @@ fun DeviceSettings() {
                     data class Opt(val p: String?, val parent: Boolean, val label: String, val color: Color)
                     listOf(
                         Opt(SHAHAR, false, "המכשיר של שחר 🌸\nרק אנגלית", Pink),
-                        Opt(TOMER, false, "המכשיר של תומר 🚀\nרק מבחן המחוננים", Blue),
+                        Opt(TOMER, false, "המכשיר של תומר 🚀\nרק תומר", Blue),
                         Opt(null, false, "מכשיר משותף\nאפשר להחליף שחקן", Color(0xFF9A8FB0)),
                         Opt(null, true, "מכשיר של הורים 🧪\nמשותף + גרסאות ניסוי", Color(0xFF2E8B57)),
                     ).forEach { (p, parent, label, color) ->
@@ -545,7 +545,7 @@ fun GiftedSettings() {
         else "האנגלית פעילה. ההכנה למבחן נמצאת בכפתור \"הכנה למבחן המחוננים\" במסך הבית.",
         fontSize = 16.sp, color = Ink,
     )
-    BigButton(if (Store.englishPaused) "להחזיר את האנגלית ▶️" else "לעצור את האנגלית עד המבחן ⏸️", Color(0xFF3F7CF5)) {
+    BigButton(if (Store.englishPaused) "להחזיר את האנגלית ▶️" else "לעצור את האנגלית ⏸️", Color(0xFF3F7CF5)) {
         Store.changeEnglishPause(!Store.englishPaused)
     }
 }
