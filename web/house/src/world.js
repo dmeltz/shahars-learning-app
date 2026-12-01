@@ -42,7 +42,6 @@ const boundsOf = (rooms) => ({
   x1: Math.max(...rooms.map((r) => r.x1)), z1: Math.max(...rooms.map((r) => r.z1)),
 });
 const HOUSE_GAP = 7;
-export const STREET_D = 9; // pavement, road, pavement
 const front = boundsOf(byId(WORLD.houses[0].layout).rooms).z1;
 export const FRONT = front;
 export const ROOMS = [];
@@ -70,14 +69,96 @@ export const HOUSES = [];
   });
 }
 export const STREET = WORLD.street ? ROOMS.length : -1;
+/**
+ * The town (the map Daniel approved): a ring road around the town, one street across it from top
+ * to bottom and one from side to side. The kids' houses stand along the top of the ring, their
+ * garden gates open onto it. Inside the ring: a public park (you can walk in it), the shops, the
+ * practice schools, and other buildings (seen from outside only, for now).
+ * Roads are outdoor "rooms"; where two roads meet there is an opening as wide as the road.
+ */
+export const TOWN = { roads: [], lines: [], blocks: {}, buildings: [], park: -1 };
+export const OBSTACLES = [];
 if (WORLD.street) {
-  const x0 = Math.min(...HOUSES.map((h) => h.x0)) - 10, x1 = Math.max(...HOUSES.map((h) => h.x1)) + 10;
-  ROOMS.push({ x0, x1, z0: front, z1: front + STREET_D, garden: true, street: true, kind: -1, house: -1 });
+  const F = front, RW = 9;
+  const hx1 = Math.max(...HOUSES.map((h) => h.x1));
+  const x0 = -14, x1 = Math.max(88, Math.ceil(hx1 + 27));
+  const vx = Math.round((x0 + x1) / 2 - RW / 2);
+  const hz = F + 35, bot = F + 70, south = F + 101;
+  const road = (name, rx0, rz0, rx1, rz1) => {
+    ROOMS.push({ x0: rx0, x1: rx1, z0: rz0, z1: rz1, garden: true, street: true, kind: -1, house: -1, name });
+    TOWN.roads.push(ROOMS.length - 1);
+    return ROOMS.length - 1;
+  };
+  const top = road('top', x0, F, x1, F + RW); // = STREET
   // A gate in the front fence of every garden.
-  for (const h of HOUSES) {
-    const g = ROOMS[h.garden];
-    DOORS.push({ a: h.garden, b: STREET, axis: 'z', c: front, p: Math.round((g.x0 + g.x1) / 2), gate: true });
+  for (const hh of HOUSES) {
+    const g = ROOMS[hh.garden];
+    DOORS.push({ a: hh.garden, b: top, axis: 'z', c: F, p: Math.round((g.x0 + g.x1) / 2), gate: true });
   }
+  const l1 = road('left', x0, F + RW, x0 + RW, hz), l2 = road('left', x0, hz + RW, x0 + RW, bot);
+  const r1 = road('right', x1 - RW, F + RW, x1, hz), r2 = road('right', x1 - RW, hz + RW, x1, bot);
+  const v1 = road('mid', vx, F + RW, vx + RW, hz), v2 = road('mid', vx, hz + RW, vx + RW, bot);
+  const h = road('cross', x0 - 12, hz, x1 + 12, hz + RW);
+  const bt = road('bottom', x0, bot, x1, bot + RW);
+  const v3 = road('mid', vx, bot + RW, vx + RW, south);
+  const open = (a, b, axis, c, p, w = RW) => DOORS.push({ a, b, axis, c, p, w });
+  for (const [a, b, xx] of [[top, l1, x0], [top, v1, vx], [top, r1, x1 - RW]]) open(a, b, 'z', F + RW, xx + RW / 2);
+  for (const [a, b, xx] of [[l1, h, x0], [v1, h, vx], [r1, h, x1 - RW]]) open(a, b, 'z', hz, xx + RW / 2);
+  for (const [a, b, xx] of [[h, l2, x0], [h, v2, vx], [h, r2, x1 - RW]]) open(a, b, 'z', hz + RW, xx + RW / 2);
+  for (const [a, b, xx] of [[l2, bt, x0], [v2, bt, vx], [r2, bt, x1 - RW]]) open(a, b, 'z', bot, xx + RW / 2);
+  open(bt, v3, 'z', bot + RW, vx + RW / 2);
+  // The park fills the top-left block, with a gate on each side.
+  const pk = { x0: x0 + RW, x1: vx, z0: F + RW, z1: hz };
+  ROOMS.push({ ...pk, garden: true, park: true, kind: -2, house: -1, name: 'park' });
+  const park = ROOMS.length - 1;
+  TOWN.park = park;
+  const pmx = Math.round((pk.x0 + pk.x1) / 2), pmz = Math.round((pk.z0 + pk.z1) / 2);
+  open(park, top, 'z', pk.z0, pmx, 2.6);
+  open(park, h, 'z', pk.z1, pmx, 2.6);
+  open(park, l1, 'x', pk.x0, pmz, 2.6);
+  open(park, v1, 'x', pk.x1, pmz, 2.6);
+  // In the park: a pond, a playground and a few trees, which you walk around.
+  const pond = { x0: pk.x0 + 4, x1: pk.x0 + 12, z0: pk.z0 + 9, z1: pk.z0 + 17 };
+  const play = { x0: pk.x1 - 11, x1: pk.x1 - 4, z0: pk.z0 + 10, z1: pk.z0 + 16 };
+  OBSTACLES.push(pond, play);
+  TOWN.pond = pond; TOWN.play = play;
+  TOWN.trees = [[pk.x0 + 2.5, pk.z0 + 2.5], [pk.x1 - 2.5, pk.z0 + 2.5], [pk.x0 + 2.5, pk.z1 - 2.5], [pk.x1 - 2.5, pk.z1 - 2.5], [pk.x0 + 16, pk.z0 + 4], [pk.x0 + 18, pk.z1 - 4]];
+  for (const [tx, tz] of TOWN.trees) OBSTACLES.push({ x0: tx - 0.3, x1: tx + 0.3, z0: tz - 0.3, z1: tz + 0.3 });
+  TOWN.benches = [[pmx - 3, pk.z0 + 5.5], [pmx + 3, pk.z1 - 5.5]];
+  for (const [bx, bz] of TOWN.benches) OBSTACLES.push({ x0: bx - 1, x1: bx + 1, z0: bz - 0.35, z1: bz + 0.35 });
+  // Asphalt (centre lines of the roads), for drawing and for the cars.
+  TOWN.lines = [
+    { axis: 'x', c: F + RW / 2, a: x0 + 2, b: x1 - 2, loop: true },
+    { axis: 'x', c: bot + RW / 2, a: x0 + 2, b: x1 - 2, loop: true },
+    { axis: 'z', c: x0 + RW / 2, a: F + 2, b: bot + RW - 2, loop: true },
+    { axis: 'z', c: x1 - RW / 2, a: F + 2, b: bot + RW - 2, loop: true },
+    { axis: 'z', c: vx + RW / 2, a: F + 2, b: south },
+    { axis: 'x', c: hz + RW / 2, a: x0 - 12, b: x1 + 12 },
+  ];
+  TOWN.ring = { x0: x0 + RW / 2, x1: x1 - RW / 2, z0: F + RW / 2, z1: bot + RW / 2 };
+  TOWN.box = { x0, x1, vx, hz, bot, south, F, RW };
+  // The other blocks: buildings to look at. [x, z, w, d, floors, color, sign]
+  const B = (x, z, w, d, floors, color, sign, kind) => TOWN.buildings.push({ x, z, w, d, floors, color, sign, kind });
+  const ne = { x0: vx + RW, x1: x1 - RW, z0: F + RW, z1: hz };
+  const sw = { x0: x0 + RW, x1: vx, z0: hz + RW, z1: bot };
+  const se = { x0: vx + RW, x1: x1 - RW, z0: hz + RW, z1: bot };
+  const cols = (blk, n) => { const w = (blk.x1 - blk.x0 - 2 - (n - 1) * 1.5) / n; return [...Array(n)].map((_, i) => ({ x: blk.x0 + 1 + w / 2 + i * (w + 1.5), w })); };
+  cols(ne, 3).forEach((c, i) => B(c.x, ne.z0 + 6, c.w, 9, 1, ['#FFB86B', '#FF8FB1', '#FFE28A'][i], ['🛋️ חנות רהיטים', '🧸 חנות צעצועים', '📺 מוצרי חשמל'][i], 'shop'));
+  cols(ne, 2).forEach((c, i) => B(c.x, ne.z1 - 6, c.w, 8, 1, ['#E2D3FF', '#FFD1B0'][i], ['☕ בית קפה', '🍦 גלידריה'][i], 'shop'));
+  cols(sw, 2).forEach((c, i) => B(c.x, sw.z0 + 6.5, c.w, 9, 2, ['#8EC5FF', '#9BE29B'][i], ['🔤 בית ספר לאנגלית', '➗ בית ספר לחשבון'][i], 'school'));
+  cols(sw, 2).forEach((c, i) => B(c.x, sw.z1 - 6, c.w, 8, 2, ['#FFF3A0', '#C8B6FF'][i], ['📖 בית ספר לעברית', '🔬 בית ספר למדעים'][i], 'school'));
+  const sec = cols(se, 3);
+  B(sec[0].x, se.z0 + 6, sec[0].w, 8, 4, '#D9D4CB', '🏢 בניין', 'tower');
+  B(sec[1].x, se.z0 + 6, sec[1].w, 8, 2, '#E8F0F7', '🏥 מרפאה', 'clinic');
+  B(sec[2].x, (se.z0 + se.z1) / 2, sec[2].w, se.z1 - se.z0 - 4, 7, '#E3B5A4', '🏢 מגדל', 'tower');
+  B((sec[0].x + sec[1].x) / 2, se.z1 - 5.5, sec[1].x - sec[0].x + sec[1].w, 7, 1, '#FF7B6B', '🚒 תחנת כיבוי', 'fire');
+  B(x0 + 4, bot + RW + 7, 12, 8, 1, '#F2F2F2', '⛽ תחנת דלק', 'gas');
+  B(vx + RW + 9, bot + RW + 7, 14, 8, 1, '#BFE3C0', '🏪 סופר', 'shop');
+  B(vx + RW + 26, bot + RW + 7, 10, 8, 1, '#FFE0E0', '📮 דואר', 'shop');
+  B(x0 - 8, F + 18, 7, 8, 1, '#F7E3C8', '', 'home');
+  B(x0 - 8, hz + RW + 12, 7, 8, 1, '#E3F0D8', '', 'home');
+  B(x1 + 8, F + 18, 8, 8, 1, '#DDE7F7', '', 'home');
+  B(x1 + 8, hz + RW + 12, 8, 9, 2, '#F7DDE7', '', 'home');
 }
 /** Which house a room belongs to (-1 = the street). */
 export const houseOf = (room) => (room >= 0 && ROOMS[room] ? ROOMS[room].house : -1);
@@ -264,12 +345,12 @@ export function buildWorld(scene) {
     if (R() < 0.5) floor.push([x * 16, -4, z * 16, 10, 8, 10, pick(['#4CB050', '#3E9B45', '#5CC23A'])]);
     else floor.push([x * 16, -4, z * 16, 3, 7, 3, pick(['#FF8FB1', '#FFD43B', '#FFFFFF', '#C9A0FF'])]);
   }
-  if (STREET >= 0) buildStreet(floor, fence, R, pick);
+  if (STREET >= 0) buildTown(floor, fence, R, pick);
   const floorMesh = boxesGroup(floor, { seed: 3, jitter: 0.03 });
   floorMesh.traverse((m) => { if (m.isMesh) m.castShadow = false; });
   scene.add(floorMesh);
   scene.add(boxesGroup(fence, { seed: 11, jitter: 0.03 }));
-  if (STREET >= 0) scene.add(streetSigns());
+  if (STREET >= 0) scene.add(townSigns());
 
   // Roofs: every house has one, and it opens only when the friend you control goes inside.
   world.roofs = [];
@@ -392,49 +473,163 @@ export function wallOf(world, room, side) {
 // ---------- The street ----------
 const UB = (x, y, z, w, h, d, c, kind) => [x * 16, y * 16, z * 16, w * 16, h * 16, d * 16, c, kind];
 
-/** Pavements, the road, lamps, hedges between the houses, and the empty lots across the road. */
-function buildStreet(floor, fence, R, pick) {
-  const s = ROOMS[STREET];
-  const cx = (s.x0 + s.x1) / 2, w = s.x1 - s.x0;
-  const z0 = s.z0;
-  floor.push(UB(cx, -0.15, z0 + 1, w, 0.15, 2, '#D9D4CB'));
-  floor.push(UB(cx, -0.17, z0 + 4.5, w, 0.12, 5, '#5B5F6B'));
-  floor.push(UB(cx, -0.15, z0 + 8, w, 0.15, 2, '#D9D4CB'));
-  for (let x = Math.ceil(s.x0); x < s.x1; x += 3) floor.push(UB(x, -0.05, z0 + 4.5, 1.4, 0.02, 0.18, '#FFFFFF'));
-  floor.push(UB(cx, -0.05, z0 + 2.02, w, 0.08, 0.12, '#BDB6AA'), UB(cx, -0.05, z0 + 6.98, w, 0.08, 0.12, '#BDB6AA'));
-  // Hedges along the front where there is no house or garden, and at both ends of the street.
-  for (let x = Math.floor(s.x0) + 0.5; x < s.x1; x += 1) {
-    if (roomAt(x, z0 - 0.5) >= 0) continue;
-    fence.push(UB(x, 0, z0 - 0.25, 1.02, 0.7, 0.5, pick(['#4CB050', '#47A84B', '#52B655'])));
+/** The town: pavements, roads, lamps, hedges, the park and the buildings. */
+function buildTown(floor, fence, R, pick) {
+  const { x0, x1, F } = TOWN.box;
+  // Pavement under every road, then asphalt along the road lines (crossings become asphalt).
+  for (const i of TOWN.roads) {
+    const r = ROOMS[i];
+    floor.push(UB((r.x0 + r.x1) / 2, -0.24, (r.z0 + r.z1) / 2, r.x1 - r.x0, 0.16, r.z1 - r.z0, '#D9D4CB'));
   }
-  for (const x of [s.x0 + 0.25, s.x1 - 0.25]) for (let z = z0 + 0.5; z < s.z1; z += 1) fence.push(UB(x, 0, z, 0.5, 0.7, 1.02, '#4CB050'));
-  fence.push(UB(cx, 0, s.z1 - 0.15, w, 0.5, 0.3, '#BDB6AA'));
-  // Lamps.
-  for (let x = Math.ceil(s.x0) + 4; x < s.x1 - 2; x += 9) {
-    for (const [z, dz] of [[z0 + 0.4, 0.3], [s.z1 - 0.6, -0.3]]) {
-      fence.push(UB(x, 0, z, 0.16, 3.2, 0.16, '#59606E'), UB(x, 3.2, z + dz, 0.3, 0.12, 0.7, '#59606E'), UB(x, 3.08, z + dz * 1.6, 0.36, 0.14, 0.36, '#FFF3B0', 'glow'));
+  const inAsphalt = (x, z, skip) => TOWN.lines.some((l) => l !== skip && (l.axis === 'x'
+    ? Math.abs(z - l.c) < 2.6 && x > l.a - 0.1 && x < l.b + 0.1
+    : Math.abs(x - l.c) < 2.6 && z > l.a - 0.1 && z < l.b + 0.1));
+  for (const l of TOWN.lines) {
+    const len = l.b - l.a, mid = (l.a + l.b) / 2;
+    if (l.axis === 'x') floor.push(UB(mid, -0.1, l.c, len, 0.1, 5, '#5B5F6B'));
+    else floor.push(UB(l.c, -0.1, mid, 5, 0.1, len, '#5B5F6B'));
+  }
+  for (const l of TOWN.lines) {
+    for (let t = l.a + 1.5; t < l.b - 1; t += 3) {
+      const [x, z] = l.axis === 'x' ? [t, l.c] : [l.c, t];
+      if (inAsphalt(x, z, l)) continue;
+      floor.push(l.axis === 'x' ? UB(x, 0, z, 1.4, 0.02, 0.18, '#FFFFFF') : UB(x, 0, z, 0.18, 0.02, 1.4, '#FFFFFF'));
     }
   }
-  // Across the road: empty lots, waiting for shops and work places.
-  const lots = WORLD.lots || [];
-  const lotW = 10;
-  let x = cx - (lots.length * (lotW + 2)) / 2 + lotW / 2;
-  for (const lot of lots) {
-    const lz = s.z1 + 4;
-    floor.push(UB(x, -0.3, lz, lotW, 0.25, 7, '#C9B79C'));
-    for (let n = 0; n < 10; n++) floor.push(UB(x - 4 + R() * 8, -0.1, lz - 3 + R() * 6, 0.4 + R() * 0.6, 0.2, 0.4 + R() * 0.5, '#B39E80'));
-    for (const dx of [-3.5, -1.2, 1.2, 3.5]) fence.push(UB(x + dx, 0, s.z1 + 1, 0.4, 0.08, 0.4, '#FF8A3D'), UB(x + dx, 0.08, s.z1 + 1, 0.26, 0.5, 0.26, '#FF8A3D'), UB(x + dx, 0.3, s.z1 + 1, 0.28, 0.1, 0.28, '#FFFFFF'));
-    fence.push(UB(x - 1.6, 0, lz, 0.16, 2.6, 0.16, '#8B5A2B'), UB(x + 1.6, 0, lz, 0.16, 2.6, 0.16, '#8B5A2B'), UB(x, 1.5, lz, 3.8, 1.2, 0.12, lot.color || '#FFD43B'));
-    lot.at = { x, z: lz };
-    x += lotW + 2;
+  // Zebra crossings next to the middle crossing.
+  const vl = TOWN.lines[4], hl = TOWN.lines[5];
+  for (let k = -2; k <= 2; k++) {
+    for (const dz of [-4.2, 4.2]) floor.push(UB(vl.c + k * 0.9, 0, hl.c + dz, 0.5, 0.02, 1.6, '#FFFFFF'));
+    for (const dx of [-4.2, 4.2]) floor.push(UB(vl.c + dx, 0, hl.c + k * 0.9, 1.6, 0.02, 0.5, '#FFFFFF'));
   }
-  // Trees far behind, so the world does not end at nothing.
-  for (let n = 0; n < 60; n++) {
-    const tx = s.x0 - 10 + R() * (w + 20);
-    const tz = R() < 0.5 ? HOUSE.z0 - 6 - R() * 10 : s.z1 + 12 + R() * 10;
+  // Hedges along the top of the ring where there is no house.
+  for (let x = Math.floor(x0) + 0.5; x < x1; x += 1) {
+    if (roomAt(x, F - 0.5) >= 0) continue;
+    fence.push(UB(x, 0, F - 0.25, 1.02, 0.7, 0.5, pick(['#4CB050', '#47A84B', '#52B655'])));
+  }
+  // Street lamps along the roads.
+  for (const l of TOWN.lines) {
+    for (let t = l.a + 4; t < l.b - 2; t += 11) {
+      for (const side of [-1, 1]) {
+        const [x, z] = l.axis === 'x' ? [t, l.c + side * 3.6] : [l.c + side * 3.6, t];
+        if (inAsphalt(x, z, null) || roomAt(x, z) < 0 || !ROOMS[roomAt(x, z)].street) continue;
+        const [dx, dz] = l.axis === 'x' ? [0, -side * 0.35] : [-side * 0.35, 0];
+        fence.push(UB(x, 0, z, 0.16, 3.2, 0.16, '#59606E'), UB(x + dx, 3.2, z + dz, l.axis === 'x' ? 0.3 : 0.7, 0.12, l.axis === 'x' ? 0.7 : 0.3, '#59606E'),
+          UB(x + dx * 1.6, 3.08, z + dz * 1.6, 0.36, 0.14, 0.36, '#FFF3B0', 'glow'));
+      }
+    }
+  }
+  buildPark(floor, fence, R, pick);
+  for (const b of TOWN.buildings) buildingBoxes(b, fence, R);
+  // Trees all around the town, so the world does not end at nothing.
+  const W = HOUSE;
+  for (let n = 0; n < 160; n++) {
+    const tx = W.x0 - 14 + R() * (W.x1 - W.x0 + 28), tz = W.z0 - 14 + R() * (W.z1 - W.z0 + 28);
+    if (roomAt(tx, tz) >= 0 || near(tx, tz, 1.5) || TOWN.buildings.some((b) => Math.abs(tx - b.x) < b.w / 2 + 1.5 && Math.abs(tz - b.z) < b.d / 2 + 1.5)) continue;
+    if (tz > W.z0 - 2 && tz < F && tx > W.x0 && tx < W.x1) continue; // not between the kids' houses
     const h = 1.2 + R() * 1.2;
     floor.push(UB(tx, 0, tz, 0.3, h, 0.3, '#8B5A2B'), UB(tx, h, tz, 1.6, 1.4, 1.6, pick(['#4CB050', '#3E9B45', '#5CC23A'])));
   }
+}
+const near = (x, z, m) => ROOMS.some((r) => x > r.x0 - m && x < r.x1 + m && z > r.z0 - m && z < r.z1 + m);
+
+function buildPark(floor, fence, R, pick) {
+  const p = ROOMS[TOWN.park];
+  const cx = (p.x0 + p.x1) / 2, cz = (p.z0 + p.z1) / 2;
+  floor.push(UB(cx, -0.2, cz, p.x1 - p.x0, 0.18, p.z1 - p.z0, '#6FCF4A'));
+  for (let n = 0; n < 120; n++) floor.push(UB(p.x0 + 0.5 + R() * (p.x1 - p.x0 - 1), 0, p.z0 + 0.5 + R() * (p.z1 - p.z0 - 1), 0.08, 0.15 + R() * 0.15, 0.08, '#5CB83A'));
+  // Paths from gate to gate.
+  const gates = DOORS.filter((d) => d.a === TOWN.park);
+  floor.push(UB(cx, -0.04, cz, p.x1 - p.x0, 0.06, 1.8, '#E6DFD2'), UB(Math.round(cx), -0.04, cz, 1.8, 0.06, p.z1 - p.z0, '#E6DFD2'));
+  // Fence with gaps at the gates.
+  for (const side of ['N', 'S', 'W', 'E']) {
+    const along = side === 'N' || side === 'S';
+    const from = along ? p.x0 : p.z0, to = along ? p.x1 : p.z1;
+    const edge = side === 'N' ? p.z0 : side === 'S' ? p.z1 : side === 'W' ? p.x0 : p.x1;
+    const line = edge + (side === 'N' || side === 'W' ? 0.15 : -0.15);
+    const gaps = gates.filter((d) => d.axis === (along ? 'z' : 'x') && d.c === edge).map((d) => d.p);
+    for (let t = from + 0.5; t < to; t += 1) {
+      if (gaps.some((g) => Math.abs(t - g) < 1.4)) continue;
+      const [x, z] = along ? [t, line] : [line, t];
+      fence.push(UB(x, 0, z, along ? 1.02 : 0.3, 0.55, along ? 0.3 : 1.02, '#3E9B45'));
+    }
+  }
+  const pd = TOWN.pond;
+  floor.push(UB((pd.x0 + pd.x1) / 2, -0.1, (pd.z0 + pd.z1) / 2, pd.x1 - pd.x0, 0.14, pd.z1 - pd.z0, '#C9B79C'));
+  floor.push(UB((pd.x0 + pd.x1) / 2, -0.06, (pd.z0 + pd.z1) / 2, pd.x1 - pd.x0 - 0.6, 0.14, pd.z1 - pd.z0 - 0.6, '#6EC6FF', 'glow'));
+  floor.push(UB(pd.x0 + 2.5, 0.05, pd.z0 + 3, 0.6, 0.3, 0.4, '#FFD43B'), UB(pd.x0 + 2.75, 0.3, pd.z0 + 3, 0.3, 0.25, 0.3, '#FFD43B'));
+  floor.push(UB(pd.x1 - 2, 0.05, pd.z1 - 2.5, 1.4, 0.06, 1.4, '#4CB050'));
+  // Playground: a slide and swings.
+  const pl = TOWN.play;
+  floor.push(UB((pl.x0 + pl.x1) / 2, -0.05, (pl.z0 + pl.z1) / 2, pl.x1 - pl.x0, 0.08, pl.z1 - pl.z0, '#F2D7A0'));
+  const sx = pl.x0 + 1.8, sz = pl.z0 + 2;
+  fence.push(UB(sx, 0, sz, 1.2, 1.6, 1.2, '#FF5C9A'), UB(sx, 1.6, sz, 1.4, 0.15, 1.4, '#FFD43B'), UB(sx, 1.75, sz, 0.1, 0.8, 0.1, '#FFFFFF'));
+  for (let k = 0; k < 6; k++) fence.push(UB(sx + 0.9 + k * 0.42, 1.45 - k * 0.27, sz, 0.45, 0.12, 0.8, '#3FA9F5'));
+  const wx = pl.x1 - 2.2, wz = pl.z1 - 2;
+  fence.push(UB(wx - 1.6, 0, wz, 0.15, 2.2, 0.15, '#8E6CFF'), UB(wx + 1.6, 0, wz, 0.15, 2.2, 0.15, '#8E6CFF'), UB(wx, 2.2, wz, 3.4, 0.15, 0.15, '#8E6CFF'));
+  for (const dx of [-0.7, 0.7]) fence.push(UB(wx + dx, 0.6, wz, 0.6, 0.08, 0.35, '#FF8A3D'), UB(wx + dx - 0.25, 0.68, wz, 0.03, 1.5, 0.03, '#59606E'), UB(wx + dx + 0.25, 0.68, wz, 0.03, 1.5, 0.03, '#59606E'));
+  for (const [tx, tz] of TOWN.trees) fence.push(UB(tx, 0, tz, 0.4, 1.8, 0.4, '#8B5A2B'), UB(tx, 1.6, tz, 2.2, 1.6, 2.2, pick(['#4CB050', '#3E9B45'])), UB(tx, 3.2, tz, 1.4, 0.8, 1.4, '#5CC23A'));
+  for (const [bx, bz] of TOWN.benches) fence.push(UB(bx, 0.35, bz, 2, 0.12, 0.6, '#C88A54'), UB(bx, 0.47, bz - 0.28, 2, 0.5, 0.1, '#C88A54'), UB(bx - 0.85, 0, bz, 0.12, 0.35, 0.5, '#59606E'), UB(bx + 0.85, 0, bz, 0.12, 0.35, 0.5, '#59606E'));
+}
+
+/** A building to look at (not to go into, yet): walls, windows on every floor, a door facing the road. */
+function buildingBoxes(b, out, R) {
+  const fh = 2.2, H = b.floors * fh + 0.6;
+  const hw = b.w / 2, hd = b.d / 2;
+  out.push(UB(b.x, 0, b.z, b.w, H, b.d, b.color));
+  out.push(UB(b.x, H, b.z, b.w + 0.3, 0.3, b.d + 0.3, '#' + new THREE.Color(b.color).multiplyScalar(0.8).getHexString()));
+  // Which side faces a road: the door goes there.
+  const sides = [['S', 0, hd + 1.5], ['N', 0, -hd - 1.5], ['E', hw + 1.5, 0], ['W', -hw - 1.5, 0]];
+  const face = (sides.find(([, dx, dz]) => { const i = roomAt(b.x + dx, b.z + dz); return i >= 0 && ROOMS[i].street; }) || sides[0])[0];
+  b.face = face;
+  const win = (side, along, y) => {
+    if (side === 'S' || side === 'N') {
+      const z = b.z + (side === 'S' ? hd + 0.03 : -hd - 0.03);
+      out.push(UB(b.x + along, y, z, 0.9, 0.9, 0.08, '#BDE7FF', 'glow'));
+    } else {
+      const x = b.x + (side === 'E' ? hw + 0.03 : -hw - 0.03);
+      out.push(UB(x, y, b.z + along, 0.08, 0.9, 0.9, '#BDE7FF', 'glow'));
+    }
+  };
+  for (let f = 0; f < b.floors; f++) {
+    const y = f * fh + 1.0;
+    for (const side of ['S', 'N', 'E', 'W']) {
+      const len = side === 'S' || side === 'N' ? b.w : b.d;
+      const n = Math.max(1, Math.floor((len - 1) / 2.2));
+      for (let k = 0; k < n; k++) {
+        const along = -len / 2 + (len / n) * (k + 0.5);
+        if (f === 0 && side === face && Math.abs(along) < 1.6) continue; // the door is here
+        win(side, along, y);
+      }
+    }
+  }
+  const door = (w, h, col) => {
+    if (face === 'S' || face === 'N') out.push(UB(b.x, 0, b.z + (face === 'S' ? hd + 0.06 : -hd - 0.06), w, h, 0.12, col));
+    else out.push(UB(b.x + (face === 'E' ? hw + 0.06 : -hw - 0.06), 0, b.z, 0.12, h, w, col));
+  };
+  if (b.kind === 'fire') door(Math.min(b.w - 2, 6), 2.0, '#C0392B');
+  else if (b.kind === 'gas') {
+    door(1.4, 1.8, '#59606E');
+  } else door(1.4, 1.9, b.kind === 'home' ? '#8B5A2B' : '#6B4E3D');
+  // Shops get a striped awning over the door.
+  if (b.kind === 'shop' && (face === 'S' || face === 'N')) {
+    const z = b.z + (face === 'S' ? hd + 0.5 : -hd - 0.5);
+    for (let k = 0; k < 6; k++) out.push(UB(b.x - 1.5 + k * 0.6, 2.15, z, 0.6, 0.12, 1.0, k % 2 ? '#FFFFFF' : b.color));
+  }
+  if (b.kind === 'home') {
+    for (let k = 0; k < 4; k++) out.push(UB(b.x, H + 0.3 + k * 0.35, b.z, b.w + 0.4 - k * 1.2, 0.35, b.d + 0.4 - k * 1.2, k % 2 ? '#E0645A' : '#C8544B'));
+  }
+  if (b.kind === 'school') {
+    out.push(UB(b.x + hw - 1, H + 0.3, b.z, 0.1, 2.2, 0.1, '#DDDDDD'), UB(b.x + hw - 0.6, H + 1.8, b.z, 0.8, 0.5, 0.05, b.color));
+  }
+  if (b.kind === 'clinic') out.push(UB(b.x, H - 1.2, b.z + hd + 0.06, 0.9, 0.3, 0.06, '#E53935'), UB(b.x, H - 1.5, b.z + hd + 0.06, 0.3, 0.9, 0.06, '#E53935'));
+  if (b.kind === 'gas') {
+    // A roof over the pumps, in front.
+    const fz = b.z + (face === 'S' ? hd + 3 : -hd - 3);
+    out.push(UB(b.x, 2.6, fz, b.w, 0.3, 4, '#E53935'));
+    for (const dx of [-3, 3]) out.push(UB(b.x + dx, 0, fz, 0.3, 2.6, 0.3, '#DDDDDD'), UB(b.x + dx + 0.8, 0, fz, 0.6, 1.2, 0.4, '#3FA9F5'));
+  }
+  b.top = H + (b.kind === 'home' ? 1.6 : b.kind === 'school' ? 2.5 : 0.3);
 }
 
 function label(text, sub) {
@@ -466,8 +661,8 @@ function label(text, sub) {
   return sp;
 }
 
-/** Name signs: whose house is whose, and what each empty lot will be. */
-function streetSigns() {
+/** Name signs: whose house is whose, and what each building is. */
+function townSigns() {
   const g = new THREE.Group();
   for (const h of HOUSES) {
     if (!h.name) continue;
@@ -476,11 +671,16 @@ function streetSigns() {
     sp.position.set(gate ? gate.x : (h.x0 + h.x1) / 2, 2.6, FRONT + 0.3);
     g.add(sp);
   }
-  for (const lot of WORLD.lots || []) {
-    if (!lot.at) continue;
-    const sp = label(lot.title || '', lot.sub || 'בקרוב 🚧');
-    sp.position.set(lot.at.x, 3.4, lot.at.z);
+  for (const b of TOWN.buildings) {
+    if (!b.sign) continue;
+    const soon = b.kind === 'shop' || b.kind === 'school';
+    const sp = label(b.sign, soon && !/סופר|דואר|קפה|גלידריה/.test(b.sign) ? 'בקרוב 🚧' : null);
+    sp.position.set(b.x, b.top + 1.3, b.z);
     g.add(sp);
   }
+  const p = ROOMS[TOWN.park];
+  const sp = label('🌳 גינה ציבורית');
+  sp.position.set((p.x0 + p.x1) / 2, 3, p.z0 + 0.5);
+  g.add(sp);
   return g;
 }

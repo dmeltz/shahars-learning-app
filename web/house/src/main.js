@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { boxesGroup, boxesBounds, hashStr, rng } from './voxel.js';
 import { ITEM_MODELS, ITEM_META, SEATS } from './items.js';
 import { makeCharacter, pose, CHAR_IDS } from './chars.js';
-import { ROOMS, HOUSE, HOME, HOUSES, STREET, houseOf, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES } from './world.js';
+import { ROOMS, HOUSE, HOME, HOUSES, STREET, TOWN, houseOf, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES } from './world.js';
 import { makeBlocker, findPath, BODY } from './nav.js';
+import { createTraffic } from './town.js';
 
 const params = new URLSearchParams(location.search);
 const thumb = params.get('thumb');
@@ -38,7 +39,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.3, 600);
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0xc9a37a, 1.5));
 const sun = new THREE.DirectionalLight(0xffffff, 1.9);
@@ -184,6 +185,7 @@ function startHouse() {
   const goal = { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, target: cam.target.clone() };
   let focusRoom = 0;
   let follow = null; // a friend the camera follows while it walks somewhere
+  const traffic = createTraffic(scene);
   // Zoomed all the way out you see the whole town.
   const MAX_DIST = Math.max(34, Math.max(HOUSE.x1 - HOUSE.x0, HOUSE.z1 - HOUSE.z0) * 1.05);
   let overview = false;
@@ -402,6 +404,7 @@ function startHouse() {
       c.index = i;
       // Another kid's friends: you can talk to them, but not walk them around.
       c.guest = !!b.locked;
+      if (b.town) { c.town = true; c.awake = true; }
       if (c.room !== b.room) {
         // The app moved this friend to another room (the first friend follows the room you look at).
         c.room = b.room;
@@ -419,7 +422,7 @@ function startHouse() {
       }
     });
     for (const [id, c] of chars) {
-      if (!keep.has(id)) {
+      if (!keep.has(id) && !c.town) {
         charParent.remove(c.holder);
         if (c.bubble) c.bubble.remove();
         chars.delete(id);
@@ -1185,6 +1188,9 @@ function startHouse() {
     const ctl = chars.get(selected) || [...chars.values()].find((c) => c.main);
     const inside = ctl ? houseOf(roomAt(ctl.holder.position.x, ctl.holder.position.z)) : 0;
     updateWalls(world, camera.position, cam.target, dt, wallsUp, inside);
+    const people = [];
+    for (const c of chars.values()) people.push({ x: c.holder.position.x, z: c.holder.position.z });
+    traffic.update(dt, people);
     // Following a friend that walks somewhere from the panels.
     if (follow) {
       const fc = chars.get(follow);
@@ -1273,7 +1279,7 @@ function startHouse() {
             // Off to sit down or kick the ball.
           } else if (!c.main && !(c.stayT > 0) && selected !== c.id) {
             const here = roomAt(c.holder.position.x, c.holder.position.z);
-            const to = randomSpotIn(here >= 0 ? here : c.room);
+            const to = randomSpotIn(c.town && here >= 0 ? nextTownRoom(here) : here >= 0 ? here : c.room);
             c.path = planWay(c, to.x, to.z) || [];
           } else {
             // The first friend turns to look at you.
@@ -1427,6 +1433,20 @@ function startHouse() {
    * Things of another house (h = 1, 2...) come with that house's own room numbers and spots:
    * move them to where that house stands on the street. They can't be moved by hand (locked).
    */
+  // People of the town: they stroll along the streets and in the park, and say hello when tapped.
+  const TOWN_FOLK = STREET >= 0 ? ['police_g', 'teacher_b', 'builder_g', 'manager_b', 'dancer_g', 'fire_b', 'pilot_g', 'noam'].map((m, k) => ({
+    id: 't:' + m, model: m, main: false, locked: true, town: true,
+    room: k % 3 === 0 && TOWN.park >= 0 ? TOWN.park : TOWN.roads[(k * 3) % TOWN.roads.length],
+  })) : [];
+  /** Where a town person may walk next: this street, a street or park next to it. */
+  function nextTownRoom(here) {
+    const opts = [here];
+    for (const d of DOORS) {
+      const o = d.a === here ? d.b : d.b === here ? d.a : -1;
+      if (o >= 0 && (ROOMS[o].street || ROOMS[o].park)) opts.push(o);
+    }
+    return opts[Math.floor(Math.random() * opts.length)];
+  }
   function inWorld(list) {
     const out = [];
     for (const it of list) {
@@ -1450,7 +1470,7 @@ function startHouse() {
         lastRoom = s.room;
       }
       syncItems(inWorld(s.items || []));
-      syncChars(inWorld(s.buddies || []));
+      syncChars(inWorld(s.buddies || []).concat(TOWN_FOLK));
     }
   }
   window.house = house;

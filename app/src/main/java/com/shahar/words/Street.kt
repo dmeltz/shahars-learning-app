@@ -94,6 +94,16 @@ fun visitLines(h: HouseView): List<String> = listOf(
     "אנחנו גרים כאן אצל ${h.name} 💜",
 )
 
+/** What people in the town say when you tap them. */
+fun townLines(): List<String> = listOf(
+    "שלום ${Store.name}! איזה יום יפה 🌞",
+    "ראית את האגם בגינה הציבורית? 🦆",
+    "בקרוב יפתחו כאן חנויות חדשות 🛍️",
+    "שמעתי שבבית הספר לאנגלית מרוויחים נקודות ⭐",
+    "זהירות בכביש! מסתכלים לשני הצדדים 🚗",
+    "good morning! 👋",
+)
+
 /** The other kid's house, downloaded when the street opens. */
 object Neighbors {
     var house by mutableStateOf<HouseView?>(null)

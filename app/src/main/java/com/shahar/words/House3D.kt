@@ -231,8 +231,9 @@ class HouseBridge(
     fun onTapBuddy(id: String) {
         main.post {
             val guest = id.startsWith("o:")
-            val b = ALL_BUDDIES.firstOrNull { it.id == id.removePrefix("o:") } ?: return@post
-            val lines = Neighbors.house?.takeIf { guest }?.let { visitLines(it) } ?: boniLines()
+            val b = ALL_BUDDIES.firstOrNull { it.id == id.removePrefix("o:").removePrefix("t:") } ?: return@post
+            val lines = if (id.startsWith("t:")) townLines()
+                else Neighbors.house?.takeIf { guest }?.let { visitLines(it) } ?: boniLines()
             say(id, "${b.he}: " + lines.random())
         }
     }
