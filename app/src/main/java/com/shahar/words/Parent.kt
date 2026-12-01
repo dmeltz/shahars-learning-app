@@ -80,7 +80,7 @@ fun ParentScreen(onBack: () -> Unit) {
         ExamSettings()
         Spacer(Modifier.height(10.dp))
         DeviceSettings()
-        if (Store.isTomer && !Store.englishLockedOff) {
+        if (Store.isTomer) {
             Spacer(Modifier.height(10.dp))
             GiftedSettings()
         }
