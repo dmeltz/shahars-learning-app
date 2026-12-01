@@ -131,6 +131,30 @@ object Sync {
         if (::app.isInitialized && !Store.parentDevice && meta().getBoolean("dirty_$p", false)) now(p)
     }
 
+    /** What [peek] found: the kid's saved game (or null), when it was saved, and where it came from. */
+    class Peek(val data: JSONObject?, val rev: Long, val fromCloud: Boolean, val error: String?)
+
+    /**
+     * Read-only look at another kid's game, for visiting their house on the street. Takes the cloud
+     * copy; if that can't be reached, whatever this device has of that kid. Never writes anything.
+     */
+    suspend fun peek(profile: String): Peek {
+        if (!::app.isInitialized) return Peek(null, 0L, false, "")
+        val token = Report.token(app)
+        var err: String
+        if (token.isNotEmpty()) {
+            try {
+                val r = withContext(Dispatchers.IO) { get(token, profile) }
+                if (r != null) return Peek(r.data, r.rev, true, null)
+                err = "אין עדיין בית בענן"
+            } catch (e: Exception) {
+                err = if (e is java.net.UnknownHostException) "אין אינטרנט" else e.message ?: e.javaClass.simpleName
+            }
+        } else err = "אין מפתח שליחה במכשיר הזה"
+        val local = withContext(Dispatchers.Main) { snapshot(profile) }
+        return Peek(local.takeIf { it.length() > 0 }, 0L, false, err)
+    }
+
     private class Retry : Exception()
 
     private class Remote(val sha: String, val rev: Long, val device: String, val data: JSONObject)

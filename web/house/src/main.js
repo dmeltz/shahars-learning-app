@@ -4,9 +4,15 @@ import { ITEM_MODELS, ITEM_META } from './items.js';
 import { makeCharacter, pose, CHAR_IDS } from './chars.js';
 import { ROOMS, HOUSE, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES } from './world.js';
 import { makeBlocker, findPath, BODY } from './nav.js';
+import { startStreet } from './street.js';
 
 const params = new URLSearchParams(location.search);
 const thumb = params.get('thumb');
+// Street mode: the street with the kids' houses (street.js) instead of the inside of a house.
+const streetMode = params.get('mode') === 'street';
+// Visiting someone else's house: look and walk around, but nothing can be moved or changed.
+let visiting = params.get('visit') === '1';
+try { if (window.Android && window.Android.visiting) visiting = !!window.Android.visiting(); } catch (e) { /* plain browser */ }
 
 // The app (Kotlin) listens on window.Android. In a plain browser we fake it, for testing.
 const realBridge = window.Android;
@@ -134,6 +140,15 @@ if (thumb) {
   renderer.setClearColor(0x000000, 0);
   renderer.render(scene, camera);
   window.__thumbDone = true;
+} else if (streetMode) {
+  try {
+    startStreet({ renderer, scene, camera, sun });
+    const m = document.getElementById('msg');
+    if (m) m.style.display = 'none';
+  } catch (e) {
+    if (window.houseError) window.houseError(e && e.message ? e.message : String(e));
+    throw e;
+  }
 } else {
   try {
     startHouse();
@@ -553,7 +568,7 @@ function startHouse() {
       if (Math.hypot(e.clientX - gesture.x0, e.clientY - gesture.y0) < 10) return;
       gesture.moved = true;
       const h = gesture.hit;
-      const draggable = h && h.kind === 'item' && !selected;
+      const draggable = h && h.kind === 'item' && !selected && !visiting;
       if (draggable) startDrag(h);
       else gesture.type = 'turn';
     }
@@ -591,6 +606,11 @@ function startHouse() {
   }
 
   function onTap(hit, x, y) {
+    if (visiting && hit) {
+      // A visit is look-only: friends say hello, but nobody is moved and nothing is turned or stored.
+      if (hit.kind === 'char') bridge.onTapBuddy(hit.id);
+      return;
+    }
     if (hit && hit.kind === 'char') {
       if (selected === hit.id) { select(null); return; }
       select(hit.id);

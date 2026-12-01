@@ -73,7 +73,7 @@ val Red = Color(0xFFFF5A5F)
 val Bg = Color(0xFFFFF4FA)
 val Ink = Color(0xFF3A2A4D)
 
-enum class Screen { Home, Practice, House, Shop, Words, Settings, Who, Pick, Phonics, Prep, Parent }
+enum class Screen { Home, Practice, House, Shop, Words, Settings, Who, Pick, Phonics, Prep, Parent, Street, Visit }
 
 class MainActivity : ComponentActivity() {
     private var startPractice by mutableStateOf(false)
@@ -143,7 +143,12 @@ fun App(startPractice: Boolean, onStarted: () -> Unit) {
     }
     BackHandler(enabled = screen != Screen.Home && Store.profile != null && !Store.needsStarter) {
         if (screen == Screen.Parent) ParentArea.unlocked = false
-        screen = if (screen == Screen.Parent) Screen.Settings else Screen.Home
+        screen = when (screen) {
+            Screen.Parent -> Screen.Settings
+            // Out of a house you are back on the street.
+            Screen.House, Screen.Visit -> Screen.Street
+            else -> Screen.Home
+        }
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -161,7 +166,9 @@ fun App(startPractice: Boolean, onStarted: () -> Unit) {
         when (screen) {
             Screen.Home -> HomeScreen { screen = it }
             Screen.Practice -> PracticeScreen(onExit = { screen = Screen.Home }, onHouse = { screen = Screen.House })
-            Screen.House -> HouseScreen(onBack = { screen = Screen.Home }, onShop = { screen = Screen.Shop })
+            Screen.House -> HouseScreen(onBack = { screen = Screen.Street }, onShop = { screen = Screen.Shop })
+            Screen.Street -> StreetScreen(onBack = { screen = Screen.Home }, onHome = { screen = Screen.House }, onVisit = { screen = Screen.Visit })
+            Screen.Visit -> VisitScreen(onBack = { screen = Screen.Street })
             Screen.Shop -> ShopScreen(onBack = { screen = Screen.Home }, onHouse = { screen = Screen.House })
             Screen.Words -> WordsScreen { screen = Screen.Home }
             Screen.Settings -> SettingsScreen(onBack = { screen = Screen.Home }, onParent = { screen = Screen.Parent })
@@ -277,7 +284,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
             BigButton("צלילים וקריאה 🔤", Green) { go(Screen.Phonics) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BigButton("הבית שלי 🏠", Purple, Modifier.weight(1f)) { go(Screen.House) }
+            BigButton("הרחוב שלי 🏘️", Purple, Modifier.weight(1f)) { go(Screen.Street) }
             BigButton("חנות 🛍️", Orange, Modifier.weight(1f)) { go(Screen.Shop) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

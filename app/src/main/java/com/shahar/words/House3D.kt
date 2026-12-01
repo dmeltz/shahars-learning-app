@@ -45,7 +45,7 @@ private const val HOUSE_PAGE = "file:///android_asset/house/index.html"
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun House3D(modifier: Modifier, buddyRooms: Map<String, Int>) {
+fun House3D(modifier: Modifier, buddyRooms: Map<String, Int>, visit: Visit? = null) {
     var ready by remember { mutableStateOf(false) }
     var web by remember { mutableStateOf<WebView?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -82,7 +82,8 @@ fun House3D(modifier: Modifier, buddyRooms: Map<String, Int>) {
                 addJavascriptInterface(
                     HouseBridge(
                         main = main,
-                        layoutId = Store.layout,
+                        layoutId = visit?.house?.layout ?: Store.layout,
+                        visit = visit,
                         onReady = { ready = true },
                         onError = { error = it },
                         say = { id, line ->
@@ -115,7 +116,7 @@ fun House3D(modifier: Modifier, buddyRooms: Map<String, Int>) {
     LaunchedEffect(ready, web) {
         val w = web ?: return@LaunchedEffect
         if (!ready) return@LaunchedEffect
-        snapshotFlow { houseJson(buddyRooms, asleep) }.collect { json ->
+        snapshotFlow { if (visit != null) visitJson(visit, buddyRooms, asleep) else houseJson(buddyRooms, asleep) }.collect { json ->
             w.evaluateJavascript("window.house && house.setState(${JSONObject.quote(json)})", null)
         }
     }
@@ -134,8 +135,36 @@ private fun houseJson(buddyRooms: Map<String, Int>, asleep: Boolean): String {
     o.put("walls", walls)
     o.put("asleep", asleep)
     o.put("sleepLine", Store.g("זזז... כולם ישנים. לחצי על מישהו כדי להעיר", "זזז... כולם ישנים. לחץ על מישהו כדי להעיר"))
+    o.put("items", itemsJson(Store.items.toMap()))
+    val buddies = JSONArray()
+    ownedBuddies().forEach { b ->
+        val main = b.id == Store.starter
+        buddies.put(JSONObject().put("id", b.id).put("main", main).put("room", if (main) Store.room else buddyRooms[b.id] ?: Store.room))
+    }
+    o.put("buddies", buddies)
+    return o.toString()
+}
+
+fun wallHex(id: String): String = hex((WALLS.firstOrNull { it.id == id } ?: WALLS[0]).color)
+
+/** The other kid's house, for a visit: their rooms, furniture and friends. All friends wander (none follows the visitor). */
+private fun visitJson(v: Visit, buddyRooms: Map<String, Int>, asleep: Boolean): String {
+    val h = v.house
+    val o = JSONObject()
+    o.put("room", v.room)
+    o.put("walls", JSONArray(h.walls.map { wallHex(it) }))
+    o.put("asleep", asleep)
+    o.put("sleepLine", Store.g("זזז... כולם ישנים אצל ${h.name}. לחצי על מישהו כדי להעיר", "זזז... כולם ישנים אצל ${h.name}. לחץ על מישהו כדי להעיר"))
+    o.put("items", itemsJson(h.items))
+    val buddies = JSONArray()
+    h.owned().forEach { b -> buddies.put(JSONObject().put("id", b.id).put("main", false).put("room", buddyRooms[b.id] ?: v.room)) }
+    o.put("buddies", buddies)
+    return o.toString()
+}
+
+private fun itemsJson(all: Map<String, Placement>): JSONArray {
     val items = JSONArray()
-    Store.items.toMap().forEach { (key, p) ->
+    all.forEach { (key, p) ->
         val item = shopItemOf(key) ?: return@forEach
         val it = JSONObject()
             .put("id", key)
@@ -148,20 +177,15 @@ private fun houseJson(buddyRooms: Map<String, Int>, asleep: Boolean): String {
         if (!p.gx.isNaN() && !p.gz.isNaN()) it.put("gx", p.gx.toDouble()).put("gz", p.gz.toDouble())
         items.put(it)
     }
-    o.put("items", items)
-    val buddies = JSONArray()
-    ownedBuddies().forEach { b ->
-        val main = b.id == Store.starter
-        buddies.put(JSONObject().put("id", b.id).put("main", main).put("room", if (main) Store.room else buddyRooms[b.id] ?: Store.room))
-    }
-    o.put("buddies", buddies)
-    return o.toString()
+    return items
 }
 
 /** What the house page can call. A plain public class, so the WebView can always reach its methods. */
 class HouseBridge(
     private val main: Handler,
     private val layoutId: String,
+    /** Set while visiting the other kid: nothing in their house can be changed from here. */
+    private val visit: Visit? = null,
     private val onReady: () -> Unit,
     private val onError: (String) -> Unit,
     private val say: (String, String) -> Unit,
@@ -169,6 +193,9 @@ class HouseBridge(
     /** Which house template to draw. Asked by the page before it draws anything. */
     @JavascriptInterface
     fun layout(): String = layoutId
+
+    @JavascriptInterface
+    fun visiting(): Boolean = visit != null
 
     @JavascriptInterface
     fun onReady() {
@@ -182,24 +209,26 @@ class HouseBridge(
 
     @JavascriptInterface
     fun onMoved(id: String, gx: Double, gz: Double, rot: Int, room: Int) {
+        if (visit != null) return
         main.post { Store.move3d(id, gx.toFloat(), gz.toFloat(), rot, room) }
     }
 
     @JavascriptInterface
     fun onStore(id: String) {
+        if (visit != null) return
         main.post { Store.place(id, false) }
     }
 
     @JavascriptInterface
     fun onFocus(room: Int) {
-        main.post { Store.goToRoom(room) }
+        main.post { if (visit != null) visit.room = room.coerceIn(0, ROOMS.size - 1) else Store.goToRoom(room) }
     }
 
     @JavascriptInterface
     fun onTapBuddy(id: String) {
         main.post {
             val b = ALL_BUDDIES.firstOrNull { it.id == id } ?: return@post
-            say(id, "${b.he}: " + boniLines().random())
+            say(id, "${b.he}: " + (visit?.let { visitLines(it.house) } ?: boniLines()).random())
         }
     }
 }
