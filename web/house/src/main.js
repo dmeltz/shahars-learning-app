@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { boxesGroup, boxesBounds, hashStr, rng } from './voxel.js';
-import { ITEM_MODELS, ITEM_META } from './items.js';
+import { ITEM_MODELS, ITEM_META, SEATS } from './items.js';
 import { makeCharacter, pose, CHAR_IDS } from './chars.js';
 import { ROOMS, HOUSE, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES } from './world.js';
 import { makeBlocker, findPath, BODY } from './nav.js';
@@ -71,14 +71,23 @@ function itemBoxes(id) {
   }
   return itemCache[id];
 }
+const BALL_R = 4 / 16;
 /** Which model an item uses. A second table bought in the shop is "table~2", drawn like "table". */
 const mid = (d) => d.model || d.id;
 function makeItem(model, id = model) {
   const { boxes, bounds } = itemBoxes(model);
   const g = boxesGroup(boxes, { seed: hashStr(model) });
   const holder = new THREE.Group();
-  holder.add(g);
-  holder.userData = { kind: 'item', id, bounds };
+  if (model === 'ball') {
+    // The ball turns around its middle when it rolls.
+    const spin = new THREE.Group();
+    spin.position.y = BALL_R;
+    g.position.y = -BALL_R;
+    spin.add(g);
+    holder.add(spin);
+    holder.userData.spin = spin;
+  } else holder.add(g);
+  Object.assign(holder.userData, { kind: 'item', id, bounds });
   return holder;
 }
 
@@ -301,7 +310,7 @@ function startHouse() {
         rec = { obj, data: it };
         items.set(it.id, rec);
       }
-      if (dragging && dragging.rec === rec) continue;
+      if ((dragging && dragging.rec === rec) || rolling.has(rec)) continue;
       rec.data = it;
       layoutItem(rec);
     }
@@ -388,6 +397,8 @@ function startHouse() {
         // A friend the kid just walked somewhere (or is walking now) stays put.
         const busy = !b.main && (selected === c.id || c.stayT > 0);
         if (here !== b.room && !busy) {
+          c.task = null;
+          standUp(c);
           const to = b.main ? roomCenter(b.room).add(new THREE.Vector3(0.6, 0, 1.2)) : randomSpotIn(b.room);
           const way = planWay(c, to.x, to.z);
           c.path = way || pathTo(c.holder.position, b.room, to);
@@ -447,12 +458,15 @@ function startHouse() {
   function ohOh(c) {
     c.path = [];
     c.goal = null;
+    c.task = null;
     say(c.id, OH_OH[Math.floor(Math.random() * OH_OH.length)], false);
     c.shakeT = 0.6;
   }
   /** Send a friend to a spot the kid tapped. */
   function sendTo(c, x, z) {
     c.awake = true;
+    c.task = null;
+    standUp(c);
     const way = planWay(c, x, z);
     if (!way) { ohOh(c); return false; }
     c.path = way;
@@ -461,6 +475,280 @@ function startHouse() {
     c.stayT = 25; // stays there for a while before wandering again
     showMarker(c.goal);
     return true;
+  }
+
+  // ---------- Using things: sit on a sofa, chair or toilet, lie in bed, kick a ball ----------
+  const SIT_LINES = {
+    sit: ['איזה נוח! 😌', 'אחלה מקום לשבת 🛋️', 'מנוחה קטנה 😊'],
+    toilet: ['🚽 רגע, תפוס!', '🚽 אני כבר יוצא/ת...', '🚽 שקט, אני בשירותים!'],
+    bath: ['🛁 בלוב בלוב!', '🛁 איזה כיף באמבטיה!', '🫧 בועות!'],
+    bed: ['לילה טוב 😴', 'רק תנומה קטנה... 😴'],
+  };
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const seatOf = (rec) => SEATS[mid(rec.data)];
+  /** A seat spot of a piece of furniture, in the room: where the hips go and which way the friend faces. */
+  function seatSpot(rec, i) {
+    const S = seatOf(rec);
+    const [lx, lz, turn = 0] = S.spots[i];
+    const th = ((rec.data.rot || 0) * Math.PI) / 2;
+    const x = lx / 16, z = lz / 16;
+    return {
+      x: rec.x + x * Math.cos(th) + z * Math.sin(th),
+      z: rec.z - x * Math.sin(th) + z * Math.cos(th),
+      yaw: th + turn,
+      y: S.y / 16,
+      kind: S.kind || 'sit',
+    };
+  }
+  function seatTaken(rec, i, me) {
+    for (const o of chars.values()) {
+      if (o === me) continue;
+      if (o.seat && o.seat.id === rec.data.id && o.seat.i === i) return true;
+      if (o.task && o.task.type === 'sit' && o.task.id === rec.data.id && o.task.i === i) return true;
+    }
+    return false;
+  }
+  /** A free spot on the floor next to a seat, to walk to before sitting down (in front if possible). */
+  function approachFor(c, rec, sp) {
+    const b = blockerFor(c);
+    for (const turn of [0, Math.PI / 2, -Math.PI / 2, Math.PI]) {
+      const dx = Math.sin(sp.yaw + turn), dz = Math.cos(sp.yaw + turn);
+      for (let d = 0.35; d < 2.4; d += 0.1) {
+        const x = sp.x + dx * d, z = sp.z + dz * d;
+        if (roomAt(x, z) === rec.room && !b.blocked(x, z)) return { x, z };
+      }
+    }
+    return null;
+  }
+  /** Walk a friend to a seat (the one nearest to where the kid tapped). Returns false if it can't. */
+  function goSit(c, rec, near, quiet) {
+    const S = seatOf(rec);
+    if (!S || rec.wall) return false;
+    if (c.seat && c.seat.id === rec.data.id) return true; // already sitting there
+    const order = S.spots.map((_, i) => i)
+      .filter((i) => !seatTaken(rec, i, c))
+      .map((i) => ({ i, sp: seatSpot(rec, i) }))
+      .sort((a, b) => (near ? Math.hypot(a.sp.x - near.x, a.sp.z - near.z) - Math.hypot(b.sp.x - near.x, b.sp.z - near.z) : 0));
+    if (!order.length) { if (!quiet) say(c.id, 'אין מקום פנוי 🙈', false); return false; }
+    standUp(c);
+    for (const { i, sp } of order) {
+      const a = approachFor(c, rec, sp);
+      if (!a) continue;
+      const way = planWay(c, a.x, a.z);
+      if (!way) continue;
+      c.task = { type: 'sit', id: rec.data.id, i, forever: !quiet };
+      c.path = way;
+      c.goal = way.length ? way[way.length - 1].clone() : null;
+      c.waitT = 0;
+      if (!quiet) showMarker(new THREE.Vector3(sp.x, 0, sp.z));
+      if (!way.length) arrive(c);
+      return true;
+    }
+    if (!quiet) ohOh(c);
+    return false;
+  }
+  function sitDown(c, rec, i, forever) {
+    const sp = seatSpot(rec, i);
+    c.seat = { id: rec.data.id, i, kind: sp.kind };
+    c.seatT = forever ? Infinity : 12 + Math.random() * 14;
+    c.path = [];
+    c.goal = null;
+    placeSeated(c, rec);
+    say(c.id, pick(SIT_LINES[sp.kind]), false);
+  }
+  function placeSeated(c, rec) {
+    const sp = seatSpot(rec, c.seat.i);
+    c.holder.position.set(sp.x, 0, sp.z);
+    c.holder.rotation.y = sp.yaw;
+    c.seatY = sp.y;
+  }
+  /** Get up from a seat and step out in front of it. */
+  function standUp(c) {
+    if (!c.seat) return;
+    const rec = items.get(c.seat.id);
+    const { kind, i } = c.seat;
+    c.seat = null;
+    c.root.rotation.x = 0;
+    if (rec && seatOf(rec)) {
+      const a = approachFor(c, rec, seatSpot(rec, i));
+      if (a) c.holder.position.set(a.x, 0, a.z);
+    }
+    const free = freeSpotNear(c, c.holder.position.x, c.holder.position.z);
+    if (free) c.holder.position.set(free.x, 0, free.z);
+    if (kind === 'toilet') say(c.id, '🧼 לא לשכוח לשטוף ידיים!', false);
+  }
+
+  /** Walk to the ball and kick it (away from where the friend comes from). */
+  function goKick(c, rec, quiet) {
+    standUp(c);
+    const p = c.holder.position;
+    const base = Math.atan2(rec.x - p.x, rec.z - p.z);
+    const b = blockerFor(c);
+    for (let k = 0; k < 12; k++) {
+      const ang = base + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 6);
+      const x = rec.x - Math.sin(ang) * 0.62, z = rec.z - Math.cos(ang) * 0.62;
+      if (roomAt(x, z) < 0 || b.blocked(x, z)) continue;
+      const way = Math.hypot(x - p.x, z - p.z) < 0.15 ? [] : planWay(c, x, z);
+      if (!way) continue;
+      c.task = { type: 'kick', id: rec.data.id, tries: 0 };
+      if (!quiet) c.stayT = 25;
+      c.path = way;
+      c.goal = way.length ? way[way.length - 1].clone() : null;
+      c.waitT = 0;
+      if (!way.length) arrive(c);
+      return true;
+    }
+    if (!quiet) ohOh(c);
+    return false;
+  }
+
+  /** The friend got where it was going: now do the thing. */
+  function arrive(c) {
+    const task = c.task;
+    c.task = null;
+    if (!task) return;
+    const rec = items.get(task.id);
+    if (!rec) return;
+    if (task.type === 'sit') {
+      if (seatOf(rec) && !seatTaken(rec, task.i, c)) sitDown(c, rec, task.i, task.forever);
+    } else if (task.type === 'kick') {
+      const p = c.holder.position;
+      const d = Math.hypot(rec.x - p.x, rec.z - p.z);
+      if (d > 1.1) {
+        // The ball rolled away meanwhile: go after it.
+        if ((task.tries || 0) < 3 && goKick(c, rec, true)) c.task.tries = (task.tries || 0) + 1;
+        return;
+      }
+      c.kick = { rec, t: 0, done: false, forever: task.forever };
+      c.holder.rotation.y = Math.atan2(rec.x - p.x, rec.z - p.z);
+    }
+  }
+
+  /** The kick: the leg swings back and forward, and the ball flies off. */
+  const KICK_T = 0.5;
+  function kickStep(c, dt) {
+    const k = c.kick;
+    k.t += dt;
+    const p = k.t / KICK_T;
+    c.legR.rotation.x = p < 0.4 ? 0.7 * (p / 0.4) : 0.7 - 1.9 * Math.min(1, (p - 0.4) / 0.35);
+    c.legL.rotation.x = 0;
+    c.armL.rotation.x = -c.legR.rotation.x * 0.6;
+    c.armR.rotation.x = c.legR.rotation.x * 0.6;
+    if (!k.done && p >= 0.6) {
+      k.done = true;
+      if (items.has(k.rec.data.id)) {
+        const pos = c.holder.position;
+        const dx = k.rec.x - pos.x, dz = k.rec.z - pos.z;
+        const m = Math.hypot(dx, dz) || 1;
+        const speed = 5.5 + Math.random() * 1.5;
+        rollBall(k.rec, (dx / m) * speed, (dz / m) * speed, c);
+        if (Math.random() < 0.5) say(c.id, pick(['בום! ⚽', 'שוט! ⚽', 'יאללה! ⚽']), false);
+      }
+    }
+    if (p >= 1) c.kick = null;
+  }
+
+  // ---------- Rolling balls ----------
+  const rolling = new Set();
+  function rollBall(rec, vx, vz, by) {
+    rec.vel = { x: vx, z: vz };
+    rec.kicker = by || null;
+    rolling.add(rec);
+  }
+  function stopBall(rec) {
+    rec.vel = null;
+    rolling.delete(rec);
+    report(rec);
+  }
+  const GOAL_W = 1.2, GOAL_D = 7 / 16;
+  function goalLocal(g, x, z) {
+    const th = ((g.data.rot || 0) * Math.PI) / 2;
+    const dx = x - g.x, dz = z - g.z;
+    return { lx: dx * Math.cos(th) - dz * Math.sin(th), lz: dx * Math.sin(th) + dz * Math.cos(th) };
+  }
+  function ballStep(rec, dt) {
+    if (!items.has(rec.data.id) || (dragging && dragging.rec === rec)) { rolling.delete(rec); rec.vel = null; return; }
+    const v = rec.vel;
+    // Everything a ball bumps into: walls, furniture and friends (not the goals, they have a hole).
+    const boxes = [];
+    const goals = [];
+    for (const o of items.values()) {
+      if (o === rec) continue;
+      const meta = ITEM_META[mid(o.data)] || {};
+      if (o.wall || meta.wall || meta.fly || meta.flat) continue;
+      if (meta.small && o.baseY > 0) continue;
+      if (mid(o.data) === 'goal') { goals.push(o); continue; }
+      const { hx, hz } = itemHalf(mid(o.data), o.data.rot || 0);
+      boxes.push({ x0: o.x - hx, x1: o.x + hx, z0: o.z - hz, z1: o.z + hz });
+    }
+    const friends = [];
+    for (const c of chars.values()) if (!c.seat) friends.push({ x: c.holder.position.x, z: c.holder.position.z });
+    const b = makeBlocker(boxes, friends);
+    // A ball that starts inside something (put there by hand) just rolls out of it.
+    const free = !b.blocked(rec.x, rec.z);
+    const steps = Math.ceil((Math.hypot(v.x, v.z) * dt) / 0.08) || 1;
+    for (let s = 0; s < steps; s++) {
+      const h = dt / steps;
+      let nx = rec.x + v.x * h, nz = rec.z + v.z * h;
+      if (free) {
+        if (b.blocked(nx, rec.z)) { v.x = -v.x * 0.65; nx = rec.x; }
+        if (b.blocked(nx, nz)) { v.z = -v.z * 0.65; nz = rec.z; }
+        if (b.blocked(nx, nz)) { nx = rec.x; nz = rec.z; }
+      }
+      // A goal: in through the front is a goal, from the sides or back it bounces off.
+      for (const g of goals) {
+        const a = goalLocal(g, rec.x, rec.z), n = goalLocal(g, nx, nz);
+        const inside = Math.abs(n.lx) < GOAL_W + BALL_R && Math.abs(n.lz) < GOAL_D + BALL_R;
+        if (!inside) continue;
+        if (a.lz >= GOAL_D && Math.abs(n.lx) < GOAL_W - 0.1) {
+          const th = ((g.data.rot || 0) * Math.PI) / 2;
+          const lx = Math.max(-GOAL_W + 0.3, Math.min(GOAL_W - 0.3, n.lx)), lz = -0.05;
+          rec.x = g.x + lx * Math.cos(th) + lz * Math.sin(th);
+          rec.z = g.z - lx * Math.sin(th) + lz * Math.cos(th);
+          rec.data = { ...rec.data, gx: rec.x, gz: rec.z };
+          layoutItem(rec);
+          scored(rec, g);
+          stopBall(rec);
+          return;
+        }
+        v.x = -v.x * 0.6; v.z = -v.z * 0.6;
+        nx = rec.x; nz = rec.z;
+      }
+      const dist = Math.hypot(nx - rec.x, nz - rec.z);
+      if (dist > 0) {
+        // Roll: turn around the axis that lies flat and across the way it goes.
+        const axis = new THREE.Vector3((nz - rec.z) / dist, 0, -(nx - rec.x) / dist);
+        axis.applyAxisAngle(new THREE.Vector3(0, 1, 0), -rec.obj.rotation.y);
+        const spin = rec.obj.userData.spin;
+        if (spin) spin.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, dist / BALL_R));
+      }
+      rec.data = { ...rec.data, gx: nx, gz: nz };
+      layoutItem(rec);
+    }
+    const f = Math.exp(-1.1 * dt);
+    v.x *= f; v.z *= f;
+    if (Math.hypot(v.x, v.z) < 0.25) stopBall(rec);
+  }
+  function scored(ball, g) {
+    const room = roomAt(g.x, g.z);
+    const k = ball.kicker;
+    if (k && chars.has(k.id)) say(k.id, 'גוווול! ⚽🎉');
+    for (const c of chars.values()) {
+      if (c === k || c.asleep) continue;
+      if (roomAt(c.holder.position.x, c.holder.position.z) === room) say(c.id, pick(['יש! 🎉', 'איזה גול! 👏', 'וואו! ⚽']));
+    }
+  }
+
+  /** Friends sometimes sit down or play with the ball on their own. */
+  function maybeDoSomething(c) {
+    if (Math.random() > 0.3) return false;
+    const room = roomAt(c.holder.position.x, c.holder.position.z);
+    const here = [...items.values()].filter((r) => r.room === room && !r.wall);
+    const balls = here.filter((r) => mid(r.data) === 'ball' && !r.vel);
+    const seats = here.filter((r) => { const S = seatOf(r); return S && !S.kind; });
+    if (balls.length && Math.random() < 0.45) return goKick(c, pick(balls), true);
+    if (seats.length) return goSit(c, pick(seats), null, true);
+    return false;
   }
 
   // ---------- Speech bubbles ----------
@@ -602,6 +890,9 @@ function startHouse() {
       const c = chars.get(selected);
       const p = hit ? hit.point.clone().setY(0) : floorPoint(x, y);
       if (!c || !p) return;
+      const rec = hit && hit.kind === 'item' ? items.get(hit.id) : null;
+      if (rec && seatOf(rec)) { c.awake = true; c.stayT = 25; goSit(c, rec, p, false); return; }
+      if (rec && mid(rec.data) === 'ball') { c.awake = true; goKick(c, rec, false); return; }
       if (roomAt(p.x, p.z) < 0) { select(null); return; }
       sendTo(c, p.x, p.z);
       return;
@@ -636,6 +927,13 @@ function startHouse() {
       const rec = items.get(hit.id);
       if (!rec) return;
       const meta = ITEM_META[mid(rec.data)] || {};
+      if (mid(rec.data) === 'ball') {
+        // A ball doesn't turn: it rolls away from you.
+        const dx = rec.x - camera.position.x, dz = rec.z - camera.position.z;
+        const m = Math.hypot(dx, dz) || 1;
+        rollBall(rec, (dx / m) * 4, (dz / m) * 4, null);
+        return;
+      }
       if (meta.wall && !ROOMS[rec.room].garden) return;
       const on = itemsOn(rec);
       rec.data = { ...rec.data, rot: ((rec.data.rot || 0) + 1) % 4, gx: rec.x, gz: rec.z };
@@ -762,6 +1060,9 @@ function startHouse() {
   function joyStep(c, dt) {
     const m = Math.hypot(stick.x, stick.y);
     if (m < 0.15) { c.joyWalk = 0; return; }
+    c.task = null;
+    c.kick = null;
+    standUp(c);
     const right = new THREE.Vector3(Math.cos(cam.yaw), 0, -Math.sin(cam.yaw));
     const fwd = new THREE.Vector3(-Math.sin(cam.yaw), 0, -Math.cos(cam.yaw));
     const dir = right.multiplyScalar(stick.x).addScaledVector(fwd, -stick.y);
@@ -867,7 +1168,18 @@ function startHouse() {
       const asleep = asleepAll && !c.awake;
       let walking = 0;
       if (c.stayT > 0) c.stayT -= dt;
-      if (selected === c.id && stick.id != null) {
+      if (c.seat && !(selected === c.id && stick.id != null && Math.hypot(stick.x, stick.y) >= 0.15)) {
+        // Sitting: stays on the seat (and rides along if the kid moves the sofa).
+        const rec = items.get(c.seat.id);
+        if (!rec || rec.wall || !seatOf(rec)) standUp(c);
+        else {
+          placeSeated(c, rec);
+          c.seatT -= dt;
+          if (c.seatT <= 0 && !asleep) { standUp(c); c.idle = 1 + Math.random() * 3; }
+        }
+      } else if (c.kick) {
+        // Kicking happens below, after the normal pose.
+      } else if (selected === c.id && stick.id != null) {
         joyStep(c, dt);
         walking = c.joyWalk;
       } else if (c.path.length) {
@@ -903,7 +1215,7 @@ function startHouse() {
           c.holder.position.copy(tgt);
           c.path.shift();
           walking = 1;
-          if (!c.path.length) c.goal = null;
+          if (!c.path.length) { c.goal = null; if (c.task) arrive(c); }
         } else {
           d.normalize();
           c.holder.position.addScaledVector(d, step);
@@ -914,7 +1226,9 @@ function startHouse() {
         c.idle -= dt;
         if (c.idle <= 0) {
           c.idle = 3 + Math.random() * 5;
-          if (!c.main && !(c.stayT > 0) && selected !== c.id) {
+          if (!c.main && !(c.stayT > 0) && selected !== c.id && maybeDoSomething(c)) {
+            // Off to sit down or kick the ball.
+          } else if (!c.main && !(c.stayT > 0) && selected !== c.id) {
             const here = roomAt(c.holder.position.x, c.holder.position.z);
             const to = randomSpotIn(here >= 0 ? here : c.room);
             c.path = planWay(c, to.x, to.z) || [];
@@ -935,14 +1249,32 @@ function startHouse() {
       if (c.cheerT > 0) c.cheerT -= dt;
       const cheer = c.cheerT > 0 ? 1 : 0;
       c.setMood(cheer ? 'cheer' : asleep ? 'sleepy' : 'happy');
-      pose(c, t + c.phase, { walking, cheer, sleepy: asleep ? 1 : 0 });
+      const lying = c.seat && c.seat.kind === 'bed';
+      pose(c, t + c.phase, { walking, cheer: c.seat ? 0 : cheer, sleepy: asleep || lying ? 1 : 0 });
+      if (lying) c.setMood('sleepy');
+      if (c.seat) {
+        // Sitting: hips on the seat, legs forward. In bed: lying on the back.
+        if (lying) {
+          c.root.rotation.x = -Math.PI / 2;
+          c.root.position.y = c.seatY;
+          c.legL.rotation.x = c.legR.rotation.x = 0;
+          c.armL.rotation.x = c.armR.rotation.x = 0;
+        } else {
+          c.root.rotation.x = 0;
+          c.root.position.y = c.seatY - 7 / 16;
+          c.legL.rotation.x = c.legR.rotation.x = -1.45;
+          c.armL.rotation.x = c.armR.rotation.x = -0.35;
+          if (cheer) { c.armL.rotation.z = 2.5; c.armR.rotation.z = -2.5; }
+        }
+      }
+      if (c.kick) kickStep(c, dt);
       // "Oh-oh": a little head shake.
       if (c.shakeT > 0) {
         c.shakeT -= dt;
         c.root.rotation.y = Math.sin(c.shakeT * 30) * 0.25 * (c.shakeT / 0.6);
       } else c.root.rotation.y = 0;
       if (selected === c.id) {
-        ring.position.set(c.holder.position.x, 0.04, c.holder.position.z);
+        ring.position.set(c.holder.position.x, c.seat ? c.seatY + 0.03 : 0.04, c.holder.position.z);
         ring.scale.setScalar(1 + Math.sin(t * 5) * 0.08);
       }
 
@@ -954,8 +1286,9 @@ function startHouse() {
       }
       if (line) bubbleFor(c, line);
       else if (c.bubble) c.bubble.style.display = 'none';
-      c.asleep = asleep;
+      c.asleep = asleep || (c.seat && c.seat.kind === 'bed');
     }
+    for (const rec of [...rolling]) ballStep(rec, dt);
     if (markT > 0) {
       markT -= dt;
       markMat.opacity = Math.min(1, markT * 1.5);
@@ -1049,6 +1382,12 @@ function startHouse() {
       screen(x, z) { const v = new THREE.Vector3(x, 0, z).project(camera); return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight }; },
       char(id) { const c = chars.get(id); return c && { x: c.holder.position.x, z: c.holder.position.z, path: c.path.length, talk: c.talkT > 0 ? c.talk : null, selected: selected === id }; },
       chars() { return [...chars.keys()]; },
+      use(id, itemId) { const c = chars.get(id), rec = items.get(itemId); if (!c || !rec) return false; return seatOf(rec) ? goSit(c, rec, null, false) : goKick(c, rec, false); },
+      state(id) { const c = chars.get(id); return c && { seat: c.seat, task: c.task && c.task.type, kick: !!c.kick, x: c.holder.position.x, z: c.holder.position.z }; },
+      rolling() { return rolling.size; },
+      roll(id, vx, vz, by) { const r = items.get(id); if (r) rollBall(r, vx, vz, chars.get(by)); },
+      place(id, x, z, rot = 0) { const r = items.get(id); if (!r) return; r.data = { ...r.data, gx: x, gz: z, rot }; layoutItem(r); refreshSurfaces(); },
+      placeChar(id, x, z) { const c = chars.get(id); if (c) { c.holder.position.set(x, 0, z); c.path = []; c.stayT = 99; } },
       hit(x, y) { const h = hitTest(x, y); return h && { kind: h.kind, id: h.id }; },
     };
   }
