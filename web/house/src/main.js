@@ -2,17 +2,11 @@ import * as THREE from 'three';
 import { boxesGroup, boxesBounds, hashStr, rng } from './voxel.js';
 import { ITEM_MODELS, ITEM_META, SEATS } from './items.js';
 import { makeCharacter, pose, CHAR_IDS } from './chars.js';
-import { ROOMS, HOUSE, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES } from './world.js';
+import { ROOMS, HOUSE, HOME, HOUSES, STREET, houseOf, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES } from './world.js';
 import { makeBlocker, findPath, BODY } from './nav.js';
-import { startStreet } from './street.js';
 
 const params = new URLSearchParams(location.search);
 const thumb = params.get('thumb');
-// Street mode: the street with the kids' houses (street.js) instead of the inside of a house.
-const streetMode = params.get('mode') === 'street';
-// Visiting someone else's house: look and walk around, but nothing can be moved or changed.
-let visiting = params.get('visit') === '1';
-try { if (window.Android && window.Android.visiting) visiting = !!window.Android.visiting(); } catch (e) { /* plain browser */ }
 
 // The app (Kotlin) listens on window.Android. In a plain browser we fake it, for testing.
 const realBridge = window.Android;
@@ -149,15 +143,6 @@ if (thumb) {
   renderer.setClearColor(0x000000, 0);
   renderer.render(scene, camera);
   window.__thumbDone = true;
-} else if (streetMode) {
-  try {
-    startStreet({ renderer, scene, camera, sun });
-    const m = document.getElementById('msg');
-    if (m) m.style.display = 'none';
-  } catch (e) {
-    if (window.houseError) window.houseError(e && e.message ? e.message : String(e));
-    throw e;
-  }
 } else {
   try {
     startHouse();
@@ -182,10 +167,11 @@ function startHouse() {
   scene.fog = new THREE.Fog('#BFE6FF', 45, 90);
   const world = buildWorld(scene);
   const HC = HOUSE_CENTER;
-  const span = Math.max(HOUSE.x1 - HOUSE.x0, HOUSE.z1 - HOUSE.z0);
+  const span = Math.max(HOME.x1 - HOME.x0, HOME.z1 - HOME.z0);
   const sh = Math.max(18, span * 0.75 + 2);
-  sun.position.set(HC.x + 8, 30, HC.z + 14);
-  sun.target.position.set(HC.x, 0, HC.z);
+  // The sun (and its shadows) follow what you look at, so a long street keeps sharp shadows.
+  const sunAt = (x, z) => { sun.position.set(x + 8, 30, z + 14); sun.target.position.set(x, 0, z); };
+  sunAt(HC.x, HC.z);
   sun.shadow.camera.left = -sh; sun.shadow.camera.right = sh;
   sun.shadow.camera.top = sh; sun.shadow.camera.bottom = -sh;
   sun.shadow.camera.near = 5; sun.shadow.camera.far = 80;
@@ -213,7 +199,7 @@ function startHouse() {
     focusRoom = room;
     overview = false;
     goal.target.copy(roomCenter(room)).setY(0.6);
-    goal.dist = room === 4 ? 17 : 12.5;
+    goal.dist = ROOMS[room].street ? 20 : ROOMS[room].garden ? 17 : 12.5;
     if (instant) { cam.target.copy(goal.target); cam.dist = goal.dist; }
   }
 
@@ -226,7 +212,8 @@ function startHouse() {
     // Where an item stood in the old flat picture of the room, turned into a spot in the 3D room.
     const r = ROOMS[it.room] || ROOMS[0];
     const meta = ITEM_META[mid(it)] || {};
-    const gift = it.id === mid(it) && giftSpot(it.id);
+    const first = HOUSES[houseOf(it.room)] ? HOUSES[houseOf(it.room)].first : 0;
+    const gift = it.id.replace(/^o:/, '') === mid(it) && giftSpot(mid(it), first);
     if (gift && roomAt(gift.x, gift.z) === it.room) return gift;
     const fx = Math.min(1, Math.max(0, (it.x || 0) / 0.85));
     const fy = Math.min(1, Math.max(0, (it.y || 0) / 0.85));
@@ -272,6 +259,9 @@ function startHouse() {
       x = Math.min(r.x1 - hx - 0.17, Math.max(r.x0 + hx + 0.17, x));
       z = Math.min(r.z1 - hz - 0.17, Math.max(r.z0 + hz + 0.17, z));
       if (r.x1 - r.x0 < hx * 2 + 0.34) x = (r.x0 + r.x1) / 2;
+      // Nothing may stand in front of the garden gate, or nobody could get out to the street.
+      const gate = r.garden && !meta.fly ? DOORS.find((d) => d.gate && d.a === room) : null;
+      if (gate && Math.abs(x - gate.p) < hx + 1.0 && z + hz > gate.c - 1.4) z = gate.c - 1.4 - hz;
       const y = meta.fly || meta.wall ? 1.7 : meta.small ? surfaceAt(x, z) : 0;
       obj.position.set(x, y, z);
       obj.rotation.y = ((data.rot || 0) * Math.PI) / 2;
@@ -326,6 +316,8 @@ function startHouse() {
         items.set(it.id, rec);
       }
       if ((dragging && dragging.rec === rec) || rolling.has(rec)) continue;
+      // Someone else's things only move here (a kicked ball), never from the app: keep where they are.
+      if (it.locked && rec.data.locked && rec.x != null) continue;
       rec.data = it;
       layoutItem(rec);
     }
@@ -388,7 +380,7 @@ function startHouse() {
       keep.add(b.id);
       let c = chars.get(b.id);
       if (!c) {
-        const ch = makeCharacter(b.id);
+        const ch = makeCharacter(b.model || b.id);
         const holder = new THREE.Group();
         holder.add(ch.root);
         holder.userData = { kind: 'char', id: b.id };
@@ -405,6 +397,8 @@ function startHouse() {
       }
       c.main = b.main;
       c.index = i;
+      // Another kid's friends: you can talk to them, but not walk them around.
+      c.guest = !!b.locked;
       if (c.room !== b.room) {
         // The app moved this friend to another room (the first friend follows the room you look at).
         c.room = b.room;
@@ -706,9 +700,12 @@ function startHouse() {
       const h = dt / steps;
       let nx = rec.x + v.x * h, nz = rec.z + v.z * h;
       if (free) {
-        if (b.blocked(nx, rec.z)) { v.x = -v.x * 0.65; nx = rec.x; }
-        if (b.blocked(nx, nz)) { v.z = -v.z * 0.65; nz = rec.z; }
-        if (b.blocked(nx, nz)) { nx = rec.x; nz = rec.z; }
+        // A ball stays in its own house and garden (the gate bounces it back, it never rolls to the street).
+        const home = houseOf(rec.room);
+        const stop = (x, z) => b.blocked(x, z) || houseOf(roomAt(x, z)) !== home;
+        if (stop(nx, rec.z)) { v.x = -v.x * 0.65; nx = rec.x; }
+        if (stop(nx, nz)) { v.z = -v.z * 0.65; nz = rec.z; }
+        if (stop(nx, nz)) { nx = rec.x; nz = rec.z; }
       }
       // A goal: in through the front is a goal, from the sides or back it bounces off.
       for (const g of goals) {
@@ -856,7 +853,7 @@ function startHouse() {
       if (Math.hypot(e.clientX - gesture.x0, e.clientY - gesture.y0) < 10) return;
       gesture.moved = true;
       const h = gesture.hit;
-      const draggable = h && h.kind === 'item' && !selected && !visiting;
+      const draggable = h && h.kind === 'item' && !selected && !(items.get(h.id) && items.get(h.id).data.locked);
       if (draggable) startDrag(h);
       else gesture.type = 'turn';
     }
@@ -894,9 +891,9 @@ function startHouse() {
   }
 
   function onTap(hit, x, y) {
-    if (visiting && hit) {
-      // A visit is look-only: friends say hello, but nobody is moved and nothing is turned or stored.
-      if (hit.kind === 'char') bridge.onTapBuddy(hit.id);
+    if (hit && hit.kind === 'char' && chars.get(hit.id) && chars.get(hit.id).guest) {
+      // Someone else's friend: says hello (and turns to the friend you are walking, if any).
+      bridge.onTapBuddy(hit.id);
       return;
     }
     if (hit && hit.kind === 'char') {
@@ -924,7 +921,7 @@ function startHouse() {
       if (p) {
         const r = roomAt(p.x, p.z);
         if (r >= 0 && lastTap.id === 'floor' + r && now - lastTap.t < 350) {
-          bridge.onFocus(r);
+          if (houseOf(r) === 0) bridge.onFocus(r);
           focusOn(r);
           lastTap = { id: null, t: 0 };
           return;
@@ -933,8 +930,9 @@ function startHouse() {
       }
       return;
     }
+    const locked = items.get(hit.id) && items.get(hit.id).data.locked;
     const now = performance.now();
-    if (lastTap.id === hit.id && now - lastTap.t < 350) {
+    if (!locked && lastTap.id === hit.id && now - lastTap.t < 350) {
       clearTimeout(tapTimer);
       lastTap = { id: null, t: 0 };
       bridge.onStore(hit.id);
@@ -955,6 +953,7 @@ function startHouse() {
         return;
       }
       if (meta.wall && !ROOMS[rec.room].garden) return;
+      if (rec.data.locked) return; // someone else's: only to look at (and sit on, and kick)
       const on = itemsOn(rec);
       rec.data = { ...rec.data, rot: ((rec.data.rot || 0) + 1) % 4, gx: rec.x, gz: rec.z };
       layoutItem(rec);
@@ -984,8 +983,10 @@ function startHouse() {
     if (!dragging) return;
     const p = floorPoint(x, y);
     if (!p) return;
-    const nx = Math.min(HOUSE.x1 - 0.3, Math.max(HOUSE.x0 + 0.3, p.x + dragging.dx));
-    const nz = Math.min(HOUSE.z1 - 0.3, Math.max(HOUSE.z0 + 0.3, p.z + dragging.dz));
+    const nx = Math.min(HOME.x1 - 0.3, Math.max(HOME.x0 + 0.3, p.x + dragging.dx));
+    const nz = Math.min(HOME.z1 - 0.3, Math.max(HOME.z0 + 0.3, p.z + dragging.dz));
+    // Your things stay in your own house.
+    if (houseOf(roomAt(nx, nz)) !== 0) return;
     const rec = dragging.rec;
     rec.data = { ...rec.data, gx: nx, gz: nz };
     layoutItem(rec);
@@ -1018,6 +1019,7 @@ function startHouse() {
   }
 
   function report(rec) {
+    if (rec.data.locked) { rec.data = { ...rec.data, gx: rec.x, gz: rec.z }; return; }
     rec.data = { ...rec.data, gx: rec.x, gz: rec.z, room: rec.room };
     bridge.onMoved(rec.data.id, rec.x, rec.z, rec.data.rot || 0, rec.room);
   }
@@ -1170,6 +1172,7 @@ function startHouse() {
     cam.dist += (goal.dist - cam.dist) * k;
     cam.target.lerp(goal.target, k);
     placeCamera();
+    if (STREET >= 0) sunAt(Math.round(cam.target.x / 4) * 4, Math.round(cam.target.z / 4) * 4);
     updateWalls(world, camera.position, cam.target, dt, wallsUp);
 
     // Wall items hide when their wall is lowered.
@@ -1357,7 +1360,41 @@ function startHouse() {
     },
     say,
     focus(room) { focusOn(room); },
+    /** Look at the street ("street") or at a whole house ("h0", "h1"...). */
+    look(where) {
+      overview = false;
+      if (/^r\d+$/.test(where)) { focusOn(Number(where.slice(1))); return; }
+      if (where === 'street' && STREET >= 0) {
+        const r = ROOMS[STREET];
+        goal.target.set(Math.min(r.x1 - 8, Math.max(r.x0 + 8, cam.target.x)), 0.6, r.z0 + 3);
+        goal.dist = 22;
+        goal.pitch = Math.max(goal.pitch, 0.8);
+        return;
+      }
+      const H = HOUSES[Number(String(where).slice(1))];
+      if (!H) return;
+      goal.target.set((H.x0 + H.x1) / 2, 0.6, (H.z0 + H.z1) / 2);
+      goal.dist = Math.max(26, Math.max(H.x1 - H.x0, H.z1 - H.z0) * 1.15);
+      goal.pitch = Math.max(goal.pitch, 0.9);
+    },
   };
+  /**
+   * Things of another house (h = 1, 2...) come with that house's own room numbers and spots:
+   * move them to where that house stands on the street. They can't be moved by hand (locked).
+   */
+  function inWorld(list) {
+    const out = [];
+    for (const it of list) {
+      if (!it.h) { out.push(it); continue; }
+      const H = HOUSES[it.h];
+      if (!H) continue;
+      const o = { ...it, room: (it.room || 0) + H.first, locked: true };
+      if (o.gx != null && !isNaN(o.gx)) o.gx += H.ox;
+      if (o.gz != null && !isNaN(o.gz)) o.gz += H.oz;
+      out.push(o);
+    }
+    return out;
+  }
   function applyState(s) {
     {
       if (s.walls) world.setWallColors(s.walls);
@@ -1367,8 +1404,8 @@ function startHouse() {
         focusOn(s.room, lastRoom < 0);
         lastRoom = s.room;
       }
-      syncItems(s.items || []);
-      syncChars(s.buddies || []);
+      syncItems(inWorld(s.items || []));
+      syncChars(inWorld(s.buddies || []));
     }
   }
   window.house = house;
@@ -1386,6 +1423,11 @@ function startHouse() {
       items: all.filter((id) => params.get('items') !== 'none').map((id) => ({ id, room: roomOf[id] ?? 4, x: R() * 0.85, y: ITEM_META[id]?.wall ? 0.2 : 0.6 + R() * 0.25, inRoom: true })),
       buddies: (params.get('buddies') || 'boni,mika,pitzi,blocky,astro,wizard_g').split(',').map((id, i) => ({ id, room: i === 0 ? Number(params.get('room') || 0) : i % 5, main: i === 0 })),
     };
+    if (HOUSES.length > 1) {
+      // The neighbour's house: a few things and friends, in that house's own room numbers.
+      ['sofa', 'tv', 'bed', 'table', 'ball', 'goal', 'chair', 'bathtub'].forEach((m, k) => demoState.items.push({ id: 'o:' + m, model: m, h: 1, room: { sofa: 2, tv: 2, bed: 0, table: 1, ball: 4, goal: 4, chair: 1, bathtub: 3 }[m], x: R() * 0.85, y: 0.6, inRoom: true }));
+      ['astro', 'goli', 'kubi'].forEach((m, k) => demoState.buddies.push({ id: 'o:' + m, model: m, h: 1, room: [2, 4, 0][k], main: false }));
+    }
     house.setState(demoState);
     window.__debug = {
       project(id) {
@@ -1409,6 +1451,9 @@ function startHouse() {
       place(id, x, z, rot = 0) { const r = items.get(id); if (!r) return; r.data = { ...r.data, gx: x, gz: z, rot }; layoutItem(r); refreshSurfaces(); },
       placeChar(id, x, z) { const c = chars.get(id); if (c) { c.holder.position.set(x, 0, z); c.path = []; c.stayT = 99; } },
       hit(x, y) { const h = hitTest(x, y); return h && { kind: h.kind, id: h.id }; },
+      select(id) { select(id); },
+      tapFloor(x, z) { const c = chars.get(selected); return c ? sendTo(c, x, z) : false; },
+      world: () => ({ houses: HOUSES.map((h) => ({ x0: h.x0, x1: h.x1, z0: h.z0, z1: h.z1, first: h.first, garden: h.garden })), street: STREET >= 0 ? ROOMS[STREET] : null }),
     };
   }
   if (params.get('yaw')) { goal.yaw = cam.yaw = Number(params.get('yaw')); }

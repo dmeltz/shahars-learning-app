@@ -73,7 +73,7 @@ val Red = Color(0xFFFF5A5F)
 val Bg = Color(0xFFFFF4FA)
 val Ink = Color(0xFF3A2A4D)
 
-enum class Screen { Home, Practice, House, Shop, Words, Settings, Who, Pick, Phonics, Prep, Parent, Street, Visit }
+enum class Screen { Home, Practice, House, Shop, Words, Settings, Who, Pick, Phonics, Prep, Parent }
 
 class MainActivity : ComponentActivity() {
     private var startPractice by mutableStateOf(false)
@@ -143,12 +143,7 @@ fun App(startPractice: Boolean, onStarted: () -> Unit) {
     }
     BackHandler(enabled = screen != Screen.Home && Store.profile != null && !Store.needsStarter) {
         if (screen == Screen.Parent) ParentArea.unlocked = false
-        screen = when (screen) {
-            Screen.Parent -> Screen.Settings
-            // Out of a house you are back on the street.
-            Screen.House, Screen.Visit -> Screen.Street
-            else -> Screen.Home
-        }
+        screen = if (screen == Screen.Parent) Screen.Settings else Screen.Home
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -166,9 +161,7 @@ fun App(startPractice: Boolean, onStarted: () -> Unit) {
         when (screen) {
             Screen.Home -> HomeScreen { screen = it }
             Screen.Practice -> PracticeScreen(onExit = { screen = Screen.Home }, onHouse = { screen = Screen.House })
-            Screen.House -> HouseScreen(onBack = { screen = Screen.Street }, onShop = { screen = Screen.Shop })
-            Screen.Street -> StreetScreen(onBack = { screen = Screen.Home }, onHome = { screen = Screen.House }, onVisit = { screen = Screen.Visit })
-            Screen.Visit -> VisitScreen(onBack = { screen = Screen.Street })
+            Screen.House -> HouseScreen(onBack = { screen = Screen.Home }, onShop = { screen = Screen.Shop })
             Screen.Shop -> ShopScreen(onBack = { screen = Screen.Home }, onHouse = { screen = Screen.House })
             Screen.Words -> WordsScreen { screen = Screen.Home }
             Screen.Settings -> SettingsScreen(onBack = { screen = Screen.Home }, onParent = { screen = Screen.Parent })
@@ -268,7 +261,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
             BigButton("🧠 הכנה למבחן המחוננים", Color(0xFF3F7CF5)) { go(Screen.Prep) }
         }
         if (Store.prepFirst) {
-            Text(if (Store.englishLockedOff) "עכשיו מתאמנים למבחן המחוננים! 🧠" else "האנגלית בהפסקה עד אחרי המבחן. עכשיו מתאמנים למבחן! 🧠", fontSize = 15.sp, color = Ink, textAlign = TextAlign.Center)
+            Text("האנגלית בהפסקה. עכשיו מתאמנים למבחן! 🧠", fontSize = 15.sp, color = Ink, textAlign = TextAlign.Center)
         } else Column(Modifier.fillMaxWidth()) {
             Text(Store.g("את כבר יודעת", "אתה כבר יודע") + " $known מתוך ${Store.words.size} מילים", fontSize = 16.sp, color = Ink)
             Spacer(Modifier.height(6.dp))
@@ -284,7 +277,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
             BigButton("צלילים וקריאה 🔤", Green) { go(Screen.Phonics) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BigButton("הרחוב שלי 🏘️", Purple, Modifier.weight(1f)) { go(Screen.Street) }
+            BigButton("הבית שלי 🏠", Purple, Modifier.weight(1f)) { go(Screen.House) }
             BigButton("חנות 🛍️", Orange, Modifier.weight(1f)) { go(Screen.Shop) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -489,7 +482,7 @@ fun PickStarterScreen(onPicked: () -> Unit) {
     }
 }
 
-/** Parent-only: whose device this is. Once set, the kid can't switch player or turn on the other track. */
+/** Parent-only: whose device this is. Once set, the kid can't switch player. */
 @Composable
 fun DeviceSettings() {
     val ctx = LocalContext.current
@@ -498,7 +491,7 @@ fun DeviceSettings() {
     Text(
         when {
             Store.deviceLock == SHAHAR -> "זה המכשיר של שחר: רק הכנה למבחן באנגלית. אי אפשר להחליף שחקן."
-            Store.deviceLock == TOMER -> "זה המכשיר של תומר: רק הכנה למבחן המחוננים. אנגלית לא זמינה כרגע. אי אפשר להחליף שחקן."
+            Store.deviceLock == TOMER -> "זה המכשיר של תומר: אנגלית, קריאה וחשבון. אי אפשר להחליף שחקן."
             Store.parentDevice -> "מכשיר של הורים: אפשר להחליף בין שחר לתומר, ובדיקת העדכונים מציעה גם גרסאות ניסוי 🧪."
             else -> "מכשיר משותף: אפשר להחליף בין שחר לתומר."
         },
@@ -515,7 +508,7 @@ fun DeviceSettings() {
                     data class Opt(val p: String?, val parent: Boolean, val label: String, val color: Color)
                     listOf(
                         Opt(SHAHAR, false, "המכשיר של שחר 🌸\nרק אנגלית", Pink),
-                        Opt(TOMER, false, "המכשיר של תומר 🚀\nרק מבחן המחוננים", Blue),
+                        Opt(TOMER, false, "המכשיר של תומר 🚀\nרק תומר", Blue),
                         Opt(null, false, "מכשיר משותף\nאפשר להחליף שחקן", Color(0xFF9A8FB0)),
                         Opt(null, true, "מכשיר של הורים 🧪\nמשותף + גרסאות ניסוי", Color(0xFF2E8B57)),
                     ).forEach { (p, parent, label, color) ->
@@ -552,7 +545,7 @@ fun GiftedSettings() {
         else "האנגלית פעילה. ההכנה למבחן נמצאת בכפתור \"הכנה למבחן המחוננים\" במסך הבית.",
         fontSize = 16.sp, color = Ink,
     )
-    BigButton(if (Store.englishPaused) "להחזיר את האנגלית ▶️" else "לעצור את האנגלית עד המבחן ⏸️", Color(0xFF3F7CF5)) {
+    BigButton(if (Store.englishPaused) "להחזיר את האנגלית ▶️" else "לעצור את האנגלית ⏸️", Color(0xFF3F7CF5)) {
         Store.changeEnglishPause(!Store.englishPaused)
     }
 }

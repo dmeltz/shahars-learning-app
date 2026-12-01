@@ -4,8 +4,16 @@ import { ROOMS, HOUSE, DOORS, DOOR_W, WALL_T, roomAt } from './world.js';
 
 export const BODY = 0.3; // a friend's radius, in floor tiles
 const CELL = 0.25;
-const NX = Math.round((HOUSE.x1 - HOUSE.x0) / CELL);
-const NZ = Math.round((HOUSE.z1 - HOUSE.z0) / CELL);
+// The grid of spots a friend may stand on. With a street and several houses the whole world is
+// big, so each search first looks only around the start and the target ("window"), and only if
+// that finds no way, everywhere.
+let NX = 0, NZ = 0, OX = HOUSE.x0, OZ = HOUSE.z0;
+function setWindow(x0, z0, x1, z1) {
+  OX = Math.max(HOUSE.x0, Math.floor(x0)); OZ = Math.max(HOUSE.z0, Math.floor(z0));
+  NX = Math.round((Math.min(HOUSE.x1, Math.ceil(x1)) - OX) / CELL);
+  NZ = Math.round((Math.min(HOUSE.z1, Math.ceil(z1)) - OZ) / CELL);
+}
+setWindow(HOUSE.x0, HOUSE.z0, HOUSE.x1, HOUSE.z1);
 
 /** Every wall line of every room (and the garden's fence), with the doors in it. */
 const WALLS = [];
@@ -61,10 +69,10 @@ export function makeBlocker(boxes, others) {
   return { blocked: withFriends, blockedStatic: noFriends, others };
 }
 
-const cx = (i) => HOUSE.x0 + (i + 0.5) * CELL;
-const cz = (j) => HOUSE.z0 + (j + 0.5) * CELL;
-const ci = (x) => Math.min(NX - 1, Math.max(0, Math.floor((x - HOUSE.x0) / CELL)));
-const cj = (z) => Math.min(NZ - 1, Math.max(0, Math.floor((z - HOUSE.z0) / CELL)));
+const cx = (i) => OX + (i + 0.5) * CELL;
+const cz = (j) => OZ + (j + 0.5) * CELL;
+const ci = (x) => Math.min(NX - 1, Math.max(0, Math.floor((x - OX) / CELL)));
+const cj = (z) => Math.min(NZ - 1, Math.max(0, Math.floor((z - OZ) / CELL)));
 
 function grid(blocker) {
   const g = new Uint8Array(NX * NZ);
@@ -142,6 +150,19 @@ export function clearLine(blocker, ax, az, bx, bz) {
  * spot right next to it.
  */
 export function findPath(blocker, sx, sz, tx, tz) {
+  const M = 7;
+  const x0 = Math.min(sx, tx) - M, x1 = Math.max(sx, tx) + M, z0 = Math.min(sz, tz) - M, z1 = Math.max(sz, tz) + M;
+  const small = x0 > HOUSE.x0 || z0 > HOUSE.z0 || x1 < HOUSE.x1 || z1 < HOUSE.z1;
+  if (small) {
+    setWindow(x0, z0, x1, z1);
+    const way = findIn(blocker, sx, sz, tx, tz);
+    if (way) return way;
+  }
+  setWindow(HOUSE.x0, HOUSE.z0, HOUSE.x1, HOUSE.z1);
+  return findIn(blocker, sx, sz, tx, tz);
+}
+
+function findIn(blocker, sx, sz, tx, tz) {
   const g = grid(blocker);
   let s = cj(sz) * NX + ci(sx);
   const pre = [];

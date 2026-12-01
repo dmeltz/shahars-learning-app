@@ -90,6 +90,10 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TopBar("הבית שלי", onBack)
+        // The other kid's house on the street: read from the cloud each time you come in.
+        val me = Store.profile ?: SHAHAR
+        LaunchedEffect(me) { Neighbors.load(otherKid(me)) }
+        val neighbour = Neighbors.house
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -104,7 +108,21 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
                     textAlign = TextAlign.Center,
                     modifier = Modifier.clip(RoundedCornerShape(16.dp))
                         .background(if (on) Purple else Color.White)
-                        .clickable { Store.goToRoom(i) }
+                        .clickable { Store.goToRoom(i); HouseCam.look("r$i") }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+            // Out of the house: the street, and the neighbour's house.
+            listOfNotNull("street" to "רחוב 🏘️", neighbour?.let { "h1" to "${it.name} 🏠" }).forEach { (where, label) ->
+                Text(
+                    label,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Blue,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                        .background(Color.White)
+                        .clickable { HouseCam.look(where) }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
@@ -112,6 +130,17 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
         val buddyRooms = remember {
             mutableStateMapOf<String, Int>().apply {
                 ownedBuddies().forEach { put(it.id, if (it.id == Store.starter) Store.room else Random.nextInt(ROOMS.size)) }
+            }
+        }
+        // The neighbour's friends live in their house and wander from room to room there.
+        LaunchedEffect(neighbour) {
+            val guests = neighbour?.owned() ?: return@LaunchedEffect
+            guests.forEach { if (!buddyRooms.containsKey("o:${it.id}")) buddyRooms["o:${it.id}"] = Random.nextInt(ROOMS.size) }
+            while (true) {
+                delay(Random.nextLong(8000, 14000))
+                val b = guests.randomOrNull() ?: continue
+                val id = "o:${b.id}"
+                buddyRooms[id] = ((buddyRooms[id] ?: 0) + 1 + Random.nextInt(ROOMS.size - 1)) % ROOMS.size
             }
         }
         // The kid's own first friend always follows them to the room they are looking at.
@@ -139,14 +168,15 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
             }
         }
         // A new house template means a new page: the house is drawn again in its new shape.
-        key(Store.layout) {
+        // ...and when the neighbour's house arrives (or changes shape), the street is drawn again with it.
+        key(Store.layout, neighbour?.layout, neighbour?.profile) {
             House3D(
                 Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(24.dp)).border(3.dp, Purple, RoundedCornerShape(24.dp)),
                 buddyRooms,
             )
         }
         val elsewhere = ownedBuddies().filter { roomOf(it) != Store.room }
-        val status = news ?: if (elsewhere.isNotEmpty()) "👀 " + elsewhere.joinToString(" · ") { "${it.he} ב${ROOMS[roomOf(it)]}" } else null
+        val status = news ?: if (Neighbors.loading || (neighbour == null && Neighbors.note.isNotEmpty())) Neighbors.note else if (elsewhere.isNotEmpty()) "👀 " + elsewhere.joinToString(" · ") { "${it.he} ב${ROOMS[roomOf(it)]}" } else null
         Text(
             status ?: Store.g(
                 "הקישי על חבר ואז על מקום כדי שילך לשם (או הזיזי עם הג'ויסטיק 🕹️). גררי חפצים, הקישי לסיבוב, הקשה כפולה למחסן.",
