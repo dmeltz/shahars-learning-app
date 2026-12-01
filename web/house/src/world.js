@@ -271,6 +271,29 @@ export function buildWorld(scene) {
   scene.add(boxesGroup(fence, { seed: 11, jitter: 0.03 }));
   if (STREET >= 0) scene.add(streetSigns());
 
+  // Roofs: every house has one, and it opens only when the friend you control goes inside.
+  world.roofs = [];
+  if (STREET >= 0) {
+    HOUSES.forEach((h, hi) => {
+      const boxes = [];
+      const col = h.roof || (hi === 0 ? '#F27BA8' : '#4A90D9');
+      const dark = '#' + new THREE.Color(col).multiplyScalar(0.85).getHexString();
+      ROOMS.forEach((r) => {
+        if (r.house !== hi || r.garden) return;
+        const w = r.x1 - r.x0, d = r.z1 - r.z0, cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
+        for (let k = 0; k < 5; k++) {
+          const inset = k * Math.min(w, d) * 0.11;
+          if (w - inset * 2 <= 0.4 || d - inset * 2 <= 0.4) break;
+          boxes.push(UB(cx, k * 0.4, cz, w + 0.4 - inset * 2, 0.4, d + 0.4 - inset * 2, k % 2 ? col : dark));
+        }
+      });
+      const g = boxesGroup(boxes, { seed: 40 + hi, jitter: 0.03 });
+      g.position.y = WALL_H;
+      scene.add(g);
+      world.roofs.push({ house: hi, group: g, k: 1 });
+    });
+  }
+
   world.wallParent = new THREE.Group();
   scene.add(world.wallParent);
   world.setWallColors = (colors) => buildWalls(world, colors);
@@ -334,8 +357,22 @@ function buildWalls(world, colors) {
  * Lowers the walls that stand between the camera and the room we look at,
  * like a doll's house, so the room is always visible.
  */
-export function updateWalls(world, camPos, focus, dt, keepUp = false) {
+export function updateWalls(world, camPos, focus, dt, keepUp = false, inside = 0) {
+  // A house with its roof on keeps its walls up (you see it from outside).
+  for (const r of world.roofs || []) {
+    const want = r.house === inside ? 0 : 1;
+    r.k += (want - r.k) * Math.min(1, dt * 5);
+    r.group.visible = r.k > 0.03;
+    r.group.position.y = WALL_H + (1 - r.k) * 4;
+  }
+  const roofOn = (room) => (world.roofs || []).some((r) => r.house === ROOMS[room].house && r.k > 0.5);
   for (const w of world.walls) {
+    if (roofOn(w.room)) {
+      w.lowered = false;
+      w.k += (1 - w.k) * Math.min(1, dt * 8);
+      if (w.group) w.group.scale.y = w.k;
+      continue;
+    }
     const cam = w.axis === 'z' ? camPos.z : camPos.x;
     const f = w.axis === 'z' ? focus.z : focus.x;
     // keepUp: the kid chose "walls always up" with the 🧱 button.

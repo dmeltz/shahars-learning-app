@@ -125,7 +125,7 @@ fun House3D(modifier: Modifier, buddyRooms: Map<String, Int>) {
         val w = web ?: return@LaunchedEffect
         if (!ready) return@LaunchedEffect
         snapshotFlow { HouseCam.request }.collect { r ->
-            if (r != null) w.evaluateJavascript("window.house && house.look(${JSONObject.quote(r.first)})", null)
+            if (r != null) w.evaluateJavascript("window.house && house.${r.first}", null)
         }
     }
 }
@@ -240,8 +240,14 @@ class HouseBridge(
 
 fun wallHex(id: String): String = hex((WALLS.firstOrNull { it.id == id } ?: WALLS[0]).color)
 
-/** A request to turn the house camera: "street", "h0" (own house), "h1" (the neighbour's). */
+/** Requests from the buttons under the house to the 3D page (camera, picking a friend, going to a house). */
 object HouseCam {
     var request by mutableStateOf<Pair<String, Long>?>(null)
-    fun look(where: String) { request = where to System.nanoTime() }
+    private fun send(call: String) { request = call to System.nanoTime() }
+    /** "street", "h0" (own house), "h1" (the neighbour's), "r2" (a room). */
+    fun look(where: String) = send("look(${JSONObject.quote(where)})")
+    /** Choose one of your friends and fly to it. */
+    fun pick(id: String) = send("pick(${JSONObject.quote(id)})")
+    /** The friend you control walks to house h and goes in. */
+    fun goTo(h: Int) = send("goTo($h)")
 }

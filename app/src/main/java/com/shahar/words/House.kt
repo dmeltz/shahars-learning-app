@@ -112,18 +112,43 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
-            // Out of the house: the street, and the neighbour's house.
-            listOfNotNull("street" to "רחוב 🏘️", neighbour?.let { "h1" to "${it.name} 🏠" }).forEach { (where, label) ->
+            Text(
+                "רחוב 🏘️",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = Blue,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                    .background(Color.White)
+                    .clickable { HouseCam.look("street") }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+        }
+        // Houses on the street (your friend walks there and goes in), then your friends (pick one, the camera goes to it).
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOfNotNull(0 to "🏠 הבית שלי", neighbour?.let { 1 to "🏠 ${it.name}" }).forEach { (h, label) ->
                 Text(
                     label,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Blue,
+                    color = Color.White,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.clip(RoundedCornerShape(16.dp))
-                        .background(Color.White)
-                        .clickable { HouseCam.look(where) }
+                        .background(if (h == 0) Pink else Blue)
+                        .clickable { HouseCam.goTo(h) }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+            ownedBuddies().forEach { b ->
+                Image(
+                    painterResource(b.happy), contentDescription = b.he,
+                    modifier = Modifier.size(46.dp).clip(CircleShape).background(Color.White)
+                        .border(2.dp, Purple, CircleShape)
+                        .clickable { HouseCam.pick(b.id) }.padding(3.dp),
                 )
             }
         }

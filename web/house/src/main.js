@@ -183,6 +183,9 @@ function startHouse() {
   const cam = { yaw: 0.55, pitch: 0.9, dist: 13, target: roomCenter(0).setY(0.6) };
   const goal = { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, target: cam.target.clone() };
   let focusRoom = 0;
+  let follow = null; // a friend the camera follows while it walks somewhere
+  // Zoomed all the way out you see the whole town.
+  const MAX_DIST = Math.max(34, Math.max(HOUSE.x1 - HOUSE.x0, HOUSE.z1 - HOUSE.z0) * 1.05);
   let overview = false;
 
   function placeCamera() {
@@ -839,7 +842,7 @@ function startHouse() {
     if (gesture.type === 'pinch' && pointers.size >= 2) {
       const [a, b] = [...pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      goal.dist = Math.min(34, Math.max(4, (gesture.dist * gesture.d) / Math.max(d, 1)));
+      goal.dist = Math.min(MAX_DIST, Math.max(4, (gesture.dist * gesture.d) / Math.max(d, 1)));
       cam.dist = goal.dist;
       // Two fingers moving together slide the view.
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
@@ -877,10 +880,11 @@ function startHouse() {
   el.addEventListener('pointercancel', up);
   el.addEventListener('wheel', (e) => {
     e.preventDefault();
-    goal.dist = Math.min(34, Math.max(4, goal.dist * (e.deltaY > 0 ? 1.1 : 0.9)));
+    goal.dist = Math.min(MAX_DIST, Math.max(4, goal.dist * (e.deltaY > 0 ? 1.1 : 0.9)));
   }, { passive: false });
 
   function pan(dx, dy) {
+    follow = null;
     const k = cam.dist * 0.0018;
     const right = new THREE.Vector3(Math.cos(cam.yaw), 0, -Math.sin(cam.yaw));
     const fwd = new THREE.Vector3(-Math.sin(cam.yaw), 0, -Math.cos(cam.yaw));
@@ -1132,7 +1136,11 @@ function startHouse() {
   let wallsUp = false;
   try { wallsUp = localStorage.getItem('wallsUp') === '1'; } catch (e) { /* no storage */ }
   btn('➕', 'zoom in', () => { goal.dist = Math.max(4, goal.dist * 0.75); });
-  btn('➖', 'zoom out', () => { goal.dist = Math.min(Math.max(34, span * 1.6), goal.dist * 1.33); });
+  btn('➖', 'zoom out', () => {
+    goal.dist = Math.min(Math.max(MAX_DIST, span * 1.6), goal.dist * 1.33);
+    // All the way out: look at the middle of the town from high up.
+    if (goal.dist >= MAX_DIST - 0.5 && STREET >= 0) { goal.target.set((HOUSE.x0 + HOUSE.x1) / 2, 0.6, (HOUSE.z0 + HOUSE.z1) / 2); goal.pitch = Math.max(goal.pitch, 1.0); }
+  });
   btn('🔄', 'turn', () => { goal.yaw += Math.PI / 2; });
   btn('🏠', 'whole house', () => {
     if (overview) { focusOn(focusRoom); return; }
@@ -1173,7 +1181,19 @@ function startHouse() {
     cam.target.lerp(goal.target, k);
     placeCamera();
     if (STREET >= 0) sunAt(Math.round(cam.target.x / 4) * 4, Math.round(cam.target.z / 4) * 4);
-    updateWalls(world, camera.position, cam.target, dt, wallsUp);
+    // The friend you control: the chosen one, or else your first friend. Its house has no roof.
+    const ctl = chars.get(selected) || [...chars.values()].find((c) => c.main);
+    const inside = ctl ? houseOf(roomAt(ctl.holder.position.x, ctl.holder.position.z)) : 0;
+    updateWalls(world, camera.position, cam.target, dt, wallsUp, inside);
+    // Following a friend that walks somewhere from the panels.
+    if (follow) {
+      const fc = chars.get(follow);
+      if (!fc || (!fc.path.length && !fc.task)) follow = null;
+      else goal.target.set(fc.holder.position.x, 0.6, fc.holder.position.z);
+    }
+    // Far away (the whole town): no fog in the way.
+    scene.fog.near = 45 + cam.dist * 1.5;
+    scene.fog.far = 90 + cam.dist * 3;
 
     // Wall items hide when their wall is lowered.
     for (const rec of items.values()) {
@@ -1360,6 +1380,31 @@ function startHouse() {
     },
     say,
     focus(room) { focusOn(room); },
+    /** The kid picked one of their friends in the panel: choose it and fly the camera to it. */
+    pick(id) {
+      const c = chars.get(id);
+      if (!c) return;
+      select(id);
+      overview = false;
+      goal.target.set(c.holder.position.x, 0.6, c.holder.position.z);
+      goal.dist = Math.min(goal.dist, 13);
+      say(id, '👋', true);
+    },
+    /** The houses panel: the chosen friend (or your first friend) walks to that house and goes in. */
+    goTo(h) {
+      const H = HOUSES[h];
+      const c = chars.get(selected) || [...chars.values()].find((q) => q.main);
+      if (!H || !c) return false;
+      // The living room, or else any room of that house that is not the garden.
+      const rooms = ROOMS.map((r, i) => i).filter((i) => ROOMS[i].house === h && !ROOMS[i].garden);
+      const target = rooms.find((i) => ROOMS[i].kind === 2) ?? rooms[0];
+      const to = roomCenter(target);
+      if (!sendTo(c, to.x, to.z)) return false;
+      follow = c.id;
+      overview = false;
+      goal.dist = Math.min(Math.max(goal.dist, 14), 18);
+      return true;
+    },
     /** Look at the street ("street") or at a whole house ("h0", "h1"...). */
     look(where) {
       overview = false;
