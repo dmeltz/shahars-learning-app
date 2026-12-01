@@ -42,6 +42,31 @@ const boundsOf = (rooms) => ({
   x1: Math.max(...rooms.map((r) => r.x1)), z1: Math.max(...rooms.map((r) => r.z1)),
 });
 const HOUSE_GAP = 7;
+/**
+ * On the street a house stands with its long side along the road and its garden at the front.
+ * A template that is deeper than it is wide (like "corner") is turned a quarter: (x, z) -> (D - z, x),
+ * where D is its depth. turn.to / turn.back change a spot between the template and the turned house.
+ */
+function turned(L) {
+  const b = boundsOf(L.rooms);
+  const W = b.x1, D = b.z1;
+  if (!(D - b.z0 > W - b.x0) || !WORLD.street) return L;
+  const to = (x, z) => ({ x: D - z, z: x });
+  const rooms = L.rooms.map((r) => {
+    const p = to(r.x0, r.z0), q = to(r.x1, r.z1);
+    return { ...r, x0: Math.min(p.x, q.x), x1: Math.max(p.x, q.x), z0: Math.min(p.z, q.z), z1: Math.max(p.z, q.z) };
+  });
+  const doors = L.doors.map((d) => (d.axis === 'x' ? { ...d, axis: 'z', c: d.c, p: D - d.p } : { ...d, axis: 'x', c: D - d.c, p: d.p }));
+  const side = { N: 'E', S: 'W', W: 'N', E: 'S' };
+  const windows = {};
+  Object.entries(L.windows || {}).forEach(([key, v]) => {
+    const k = key[0], sd = key.slice(1), ns = side[sd];
+    const f = (p) => (sd === 'W' || sd === 'E' ? D - p : p);
+    windows[k + ns] = Array.isArray(v) ? v.map(f) : f(v);
+  });
+  const turn = { to, back: (x, z) => ({ x: z, z: D - x }), rot: 3 };
+  return { ...L, rooms, doors, windows, turn };
+}
 const front = boundsOf(byId(WORLD.houses[0].layout).rooms).z1;
 export const FRONT = front;
 export const ROOMS = [];
@@ -51,7 +76,7 @@ export const HOUSES = [];
 {
   let cursor = 0;
   WORLD.houses.forEach((h, i) => {
-    const L = byId(i === 0 ? WORLD.houses[0].layout : h.layout);
+    const L = turned(byId(i === 0 ? WORLD.houses[0].layout : h.layout));
     const b = boundsOf(L.rooms);
     const ox = i === 0 ? 0 : cursor + HOUSE_GAP - b.x0;
     const oz = front - b.z1;
@@ -64,7 +89,7 @@ export const HOUSES = [];
       WINDOWS[`${k + first}${side}`] = Array.isArray(v) ? v.map((p) => p + sh) : v + sh;
     });
     const hb = { x0: b.x0 + ox, x1: b.x1 + ox, z0: b.z0 + oz, z1: b.z1 + oz };
-    HOUSES.push({ ...h, layout: L.id, first, ox, oz, ...hb, garden: first + L.rooms.findIndex((r) => r.garden) });
+    HOUSES.push({ ...h, layout: L.id, first, ox, oz, turn: L.turn || null, ...hb, garden: first + L.rooms.findIndex((r) => r.garden) });
     cursor = Math.max(cursor, hb.x1);
   });
 }
@@ -579,8 +604,15 @@ function buildingBoxes(b, out, R) {
   out.push(UB(b.x, 0, b.z, b.w, H, b.d, b.color));
   out.push(UB(b.x, H, b.z, b.w + 0.3, 0.3, b.d + 0.3, '#' + new THREE.Color(b.color).multiplyScalar(0.8).getHexString()));
   // Which side faces a road: the door goes there.
-  const sides = [['S', 0, hd + 1.5], ['N', 0, -hd - 1.5], ['E', hw + 1.5, 0], ['W', -hw - 1.5, 0]];
-  const face = (sides.find(([, dx, dz]) => { const i = roomAt(b.x + dx, b.z + dz); return i >= 0 && ROOMS[i].street; }) || sides[0])[0];
+  // The door faces the nearest road: walk out from each side until reaching a street.
+  const sides = [['S', 0, 1, hd], ['N', 0, -1, hd], ['E', 1, 0, hw], ['W', -1, 0, hw]];
+  let face = 'S', best = Infinity;
+  for (const [sd, dx, dz, half] of sides) {
+    for (let t = 0.3; t < 16 && t < best; t += 0.5) {
+      const i = roomAt(b.x + dx * (half + t), b.z + dz * (half + t));
+      if (i >= 0 && ROOMS[i].street) { best = t; face = sd; break; }
+    }
+  }
   b.face = face;
   const win = (side, along, y) => {
     if (side === 'S' || side === 'N') {

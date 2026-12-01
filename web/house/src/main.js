@@ -1028,7 +1028,11 @@ function startHouse() {
   function report(rec) {
     if (rec.data.locked) { rec.data = { ...rec.data, gx: rec.x, gz: rec.z }; return; }
     rec.data = { ...rec.data, gx: rec.x, gz: rec.z, room: rec.room };
-    bridge.onMoved(rec.data.id, rec.x, rec.z, rec.data.rot || 0, rec.room);
+    // The app keeps spots as in the house template: undo the street turn (if this house has one).
+    const H = HOUSES[0];
+    let x = rec.x - H.ox, z = rec.z - H.oz, rot = rec.data.rot || 0;
+    if (H.turn) { const q = H.turn.back(x, z); x = q.x; z = q.z; rot = (rot + 4 - H.turn.rot) % 4; }
+    bridge.onMoved(rec.data.id, x, z, rot, rec.room);
   }
 
   // ---------- Choosing a friend: a ring under its feet, and a joystick to walk it ----------
@@ -1450,12 +1454,19 @@ function startHouse() {
   function inWorld(list) {
     const out = [];
     for (const it of list) {
-      if (!it.h) { out.push(it); continue; }
-      const H = HOUSES[it.h];
+      if (it.town) { out.push(it); continue; }
+      const H = HOUSES[it.h || 0];
       if (!H) continue;
-      const o = { ...it, room: (it.room || 0) + H.first, locked: true };
-      if (o.gx != null && !isNaN(o.gx)) o.gx += H.ox;
-      if (o.gz != null && !isNaN(o.gz)) o.gz += H.oz;
+      const o = { ...it };
+      if (it.h) { o.room = (it.room || 0) + H.first; o.locked = true; }
+      const isItem = 'inRoom' in it;
+      // A house turned to stand along the street: its spots and its things turn with it.
+      if (isItem && H.turn) o.rot = ((o.rot || 0) + H.turn.rot) % 4;
+      if (isItem && o.gx != null && o.gz != null && !isNaN(o.gx) && !isNaN(o.gz)) {
+        const q = H.turn ? H.turn.to(o.gx, o.gz) : { x: o.gx, z: o.gz };
+        o.gx = q.x + H.ox;
+        o.gz = q.z + H.oz;
+      }
       out.push(o);
     }
     return out;
