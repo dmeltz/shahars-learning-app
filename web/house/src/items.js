@@ -493,3 +493,20 @@ export const ITEM_META = {
   bedrug: { flat: true }, livrug: { flat: true },
   rug_round: { flat: true }, rug_stripes: { flat: true }, rug_heart: { flat: true }, rug_rainbow: { flat: true },
 };
+
+/**
+ * Where a friend can sit on a piece of furniture. y: the seat's height; spots: [x, z, turn] for the
+ * friend's hips (in the model's pixels), turn = which way the friend faces (0 = the front, +z).
+ * kind: what the friend does there (sit, toilet, bath, bed = lie down and sleep).
+ */
+export const SEATS = {
+  sofa: { y: 9.5, spots: [[-8.75, 0.5], [8.75, 0.5]] },
+  sofa_corner: { y: 9.5, spots: [[-14, 0.5], [0, 0.5], [14.5, 0.5]] },
+  loveseat: { y: 9.5, spots: [[-5.75, 0.5], [5.75, 0.5]] },
+  armchair: { y: 9.5, spots: [[0, 1]] },
+  beanbag: { y: 8.5, spots: [[0, 1]] },
+  chair: { y: 10.5, spots: [[0, 1]] },
+  toilet: { y: 8.8, spots: [[0, 1.8]], kind: 'toilet' },
+  bathtub: { y: 4, spots: [[-7, 0, Math.PI / 2]], kind: 'bath' },
+  bed: { y: 13, spots: [[0, 9.5]], kind: 'bed' },
+};
