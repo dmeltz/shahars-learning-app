@@ -125,6 +125,8 @@ val ROOMS = listOf("חדר שינה", "חדר אוכל", "סלון", "חדר א�
 const val SHAHAR = "shahar"
 const val TOMER = "tomer"
 const val NO_EXAM = Long.MIN_VALUE
+/** Seconds of town time each finished round earns (5 minutes). */
+const val TOWN_GRANT = 5 * 60
 private val SHAHAR_EXAM = LocalDate.of(2026, 11, 24).toEpochDay()
 /** Tomer's gifted-screening test (stage A). */
 val TOMER_GIFTED_EXAM: Long = LocalDate.of(2026, 11, 30).toEpochDay()
@@ -166,6 +168,18 @@ object Store {
 
     /** Parent's device: anyone can pick a player, and the updater also offers test (pre-release) builds. */
     var parentDevice by mutableStateOf(false)
+
+    /** Town time (house, street, town and shop): seconds left. Every finished round adds [TOWN_GRANT]. */
+    var townSec by mutableIntStateOf(TOWN_GRANT)
+    /** A parent can turn the town-time limit off for this kid. */
+    var townLimit by mutableStateOf(true)
+    /** Seconds spent in the town today ([townDay]). */
+    var townUsedSec by mutableIntStateOf(0)
+    private var townDay = -1L
+    /** Ticks were written to this device only: upload them when leaving the town or the app. */
+    private var townDirty = false
+    /** The app is on screen (MainActivity onStart..onStop): the town clock only runs then. */
+    var foreground = false
 
     val isTomer: Boolean get() = profile == TOMER
     val name: String get() = if (isTomer) "תומר" else "שחר"
@@ -230,6 +244,12 @@ object Store {
             englishPaused = false
             prefs.edit().putBoolean("englishBackAfterGifted", true).putBoolean("englishPaused", false).apply()
         }
+        // New: everyone starts with one round's worth of town time.
+        townSec = prefs.getInt("townSec", TOWN_GRANT)
+        townLimit = prefs.getBoolean("townLimit", true)
+        townDay = prefs.getLong("townDay", -1L)
+        townUsedSec = if (townDay == today()) prefs.getInt("townUsed", 0) else 0
+        townDirty = false
         reminderHour = prefs.getInt("remH", 17)
         reminderMinute = prefs.getInt("remM", 0)
         val defaultWalls = listOf("cream", "cream", "cream", "sky", "cream")
@@ -315,7 +335,12 @@ object Store {
             .putBoolean("layoutChosen", layoutChosen)
             .putString("layouts", JSONArray(boughtLayouts.toList()).toString())
             .putBoolean("englishPaused", englishPaused)
+            .putInt("townSec", townSec)
+            .putBoolean("townLimit", townLimit)
+            .putLong("townDay", townDay)
+            .putInt("townUsed", townUsedSec)
             .apply()
+        townDirty = false
         WordsWidget.updateAll(appContext)
         profile?.let { Sync.changed(it) }
     }
@@ -409,6 +434,7 @@ object Store {
             lastPracticeDay = t
         }
         points += bonus
+        townSec += TOWN_GRANT
         save()
         Stats.close(finished = true)
         return bonus
@@ -574,6 +600,36 @@ object Store {
 
     /** Tomer's test-prep screen is the main thing only while a parent has paused his English. */
     val prepFirst: Boolean get() = isTomer && englishPaused
+
+    /** True when the kid may be in the town now (time left, or a parent turned the limit off). */
+    val townOpen: Boolean get() = !townLimit || townSec > 0
+
+    /** One second in the town. Saved on this device only; uploaded by [flushTown]. */
+    fun tickTown() {
+        val t = today()
+        if (townDay != t) { townDay = t; townUsedSec = 0 }
+        townUsedSec++
+        if (townLimit && townSec > 0) townSec--
+        prefs.edit().putInt("townSec", townSec).putLong("townDay", townDay).putInt("townUsed", townUsedSec).apply()
+        townDirty = true
+    }
+
+    /** Leaving the town or the app: save the clock so the kid's other devices get it too. */
+    fun flushTown() {
+        if (::prefs.isInitialized && townDirty) save()
+    }
+
+    /** Parent: more town time for the kid on screen. */
+    fun addTownMinutes(m: Int) {
+        townSec = maxOf(0, townSec) + m * 60
+        save()
+    }
+
+    /** Parent: turn the town-time limit on or off for the kid on screen. */
+    fun changeTownLimit(on: Boolean) {
+        townLimit = on
+        save()
+    }
 
     fun setReminder(h: Int, m: Int) {
         reminderHour = h

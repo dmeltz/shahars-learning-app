@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Maybe she played on her other device: take the newest game.
         Store.profile?.let { Sync.now(it) }
+        Store.foreground = true
         Stats.resumeScreen()
     }
 
@@ -112,6 +113,8 @@ class MainActivity : ComponentActivity() {
         // Leaving the app ends the round: queue its data and try to send it.
         Stats.close(finished = false)
         Stats.pauseScreen()
+        Store.foreground = false
+        Store.flushTown()
         Report.flush(this)
         Sync.flushPending()
         super.onStop()
@@ -161,8 +164,13 @@ fun App(startPractice: Boolean, onStarted: () -> Unit) {
         when (screen) {
             Screen.Home -> HomeScreen { screen = it }
             Screen.Practice -> PracticeScreen(onExit = { screen = Screen.Home }, onHouse = { screen = Screen.House })
-            Screen.House -> HouseScreen(onBack = { screen = Screen.Home }, onShop = { screen = Screen.Shop })
-            Screen.Shop -> ShopScreen(onBack = { screen = Screen.Home }, onHouse = { screen = Screen.House })
+            Screen.House, Screen.Shop -> TownFrame(
+                onPractice = { screen = if (Store.prepFirst) Screen.Prep else Screen.Practice },
+                onHome = { screen = Screen.Home },
+            ) {
+                if (screen == Screen.House) HouseScreen(onBack = { screen = Screen.Home }, onShop = { screen = Screen.Shop })
+                else ShopScreen(onBack = { screen = Screen.Home }, onHouse = { screen = Screen.House })
+            }
             Screen.Words -> WordsScreen { screen = Screen.Home }
             Screen.Settings -> SettingsScreen(onBack = { screen = Screen.Home }, onParent = { screen = Screen.Parent })
             Screen.Parent ->
@@ -280,6 +288,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
             BigButton("הבית שלי 🏠", Purple, Modifier.weight(1f)) { go(Screen.House) }
             BigButton("חנות 🛍️", Orange, Modifier.weight(1f)) { go(Screen.Shop) }
         }
+        TownTimeLine()
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!Store.prepFirst) BigButton("כל המילים 📖", Blue, Modifier.weight(1f)) { go(Screen.Words) }
             BigButton("הגדרות ⚙️", Color(0xFF9A8FB0), Modifier.weight(1f)) { go(Screen.Settings) }

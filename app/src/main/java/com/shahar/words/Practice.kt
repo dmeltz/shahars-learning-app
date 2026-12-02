@@ -382,6 +382,7 @@ fun Summary(
         Text("$correct מתוך $total תשובות נכונות", fontSize = 22.sp, color = Ink)
         Text("הרווחת ⭐ $earned נקודות", fontSize = 22.sp, color = Orange, fontWeight = FontWeight.Bold)
         if (bonus > 0) Text("בונוס על האימון: +$bonus ⭐", fontSize = 20.sp, color = Green, fontWeight = FontWeight.Bold)
+        if (bonus > 0 && Store.townLimit) Text("⏱️ +5 דקות בעיירה (יש לך ${clock(Store.townSec)})", fontSize = 18.sp, color = Blue, fontWeight = FontWeight.Bold)
         Text("🔥 ${Store.streak} ימים ברצף", fontSize = 18.sp, color = Red)
         Spacer(Modifier.height(6.dp))
         BigButton("עוד סיבוב 🎯", Pink, onClick = again)

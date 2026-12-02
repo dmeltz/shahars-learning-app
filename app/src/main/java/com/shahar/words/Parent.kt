@@ -77,6 +77,8 @@ fun ParentScreen(onBack: () -> Unit) {
         TopBar("אזור הורים", onBack)
         AddPointsSection()
         Spacer(Modifier.height(10.dp))
+        TownSettings()
+        Spacer(Modifier.height(10.dp))
         ExamSettings()
         Spacer(Modifier.height(10.dp))
         DeviceSettings()
