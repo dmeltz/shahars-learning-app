@@ -90,6 +90,9 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TopBar("הבית שלי", onBack)
+        // Friends get hungry; the grocery store opens when you walk a friend to it.
+        HungerClock()
+        Grocery.openFor?.let { id -> GroceryDialog(id) { Grocery.openFor = null } }
         // The other kid's house on the street: read from the cloud each time you come in.
         val me = Store.profile ?: SHAHAR
         LaunchedEffect(me) { Neighbors.load(otherKid(me)) }
@@ -143,6 +146,17 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
+            Text(
+                "🛒 מכולת",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                    .background(Green)
+                    .clickable { HouseCam.goShop(null, false) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            )
             ownedBuddies().forEach { b ->
                 Image(
                     painterResource(b.happy), contentDescription = b.he,
@@ -201,13 +215,15 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
             )
         }
         val elsewhere = ownedBuddies().filter { roomOf(it) != Store.room }
-        val status = news ?: if (Neighbors.loading || (neighbour == null && Neighbors.note.isNotEmpty())) Neighbors.note else if (elsewhere.isNotEmpty()) "👀 " + elsewhere.joinToString(" · ") { "${it.he} ב${ROOMS[roomOf(it)]}" } else null
+        val hungryNow = ownedBuddies().filter { (Grocery.levels[it.id] ?: 0) > 0 }
+        val hungerLine = Grocery.note ?: if (hungryNow.isNotEmpty()) "😋 רעבים: " + hungryNow.joinToString(", ") { it.he } + " · " + Store.g("קחי", "קח") + " מישהו למכולת 🛒" else null
+        val status = news ?: hungerLine ?: if (Neighbors.loading || (neighbour == null && Neighbors.note.isNotEmpty())) Neighbors.note else if (elsewhere.isNotEmpty()) "👀 " + elsewhere.joinToString(" · ") { "${it.he} ב${ROOMS[roomOf(it)]}" } else null
         Text(
             status ?: Store.g(
                 "הקישי על חבר ואז על מקום כדי שילך לשם (או הזיזי עם הג'ויסטיק 🕹️). גררי חפצים, הקישי לסיבוב, הקשה כפולה למחסן.",
                 "הקש על חבר ואז על מקום כדי שילך לשם (או הזז עם הג'ויסטיק 🕹️). גרור חפצים, הקש לסיבוב, הקשה כפולה למחסן.",
             ),
-            fontSize = 14.sp, color = if (news != null) Green else if (status != null) Purple else Ink, fontWeight = FontWeight.Bold,
+            fontSize = 14.sp, color = if (news != null) Green else if (hungerLine != null) Orange else if (status != null) Purple else Ink, fontWeight = FontWeight.Bold,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         val stored = Store.items.filter { !it.value.inRoom }.keys.sorted().mapNotNull { k -> shopItemOf(k)?.let { k to it } }

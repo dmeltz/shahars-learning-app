@@ -163,7 +163,7 @@ if (WORLD.street) {
   TOWN.ring = { x0: x0 + RW / 2, x1: x1 - RW / 2, z0: F + RW / 2, z1: bot + RW / 2 };
   TOWN.box = { x0, x1, vx, hz, bot, south, F, RW };
   // The other blocks: buildings to look at. [x, z, w, d, floors, color, sign]
-  const B = (x, z, w, d, floors, color, sign, kind) => TOWN.buildings.push({ x, z, w, d, floors, color, sign, kind });
+  const B = (x, z, w, d, floors, color, sign, kind, sub) => TOWN.buildings.push({ x, z, w, d, floors, color, sign, kind, sub });
   const ne = { x0: vx + RW, x1: x1 - RW, z0: F + RW, z1: hz };
   const sw = { x0: x0 + RW, x1: vx, z0: hz + RW, z1: bot };
   const se = { x0: vx + RW, x1: x1 - RW, z0: hz + RW, z1: bot };
@@ -178,7 +178,8 @@ if (WORLD.street) {
   B(sec[2].x, (se.z0 + se.z1) / 2, sec[2].w, se.z1 - se.z0 - 4, 7, '#E3B5A4', '🏢 מגדל', 'tower');
   B((sec[0].x + sec[1].x) / 2, se.z1 - 5.5, sec[1].x - sec[0].x + sec[1].w, 7, 1, '#FF7B6B', '🚒 תחנת כיבוי', 'fire');
   B(x0 + 4, bot + RW + 7, 12, 8, 1, '#F2F2F2', '⛽ תחנת דלק', 'gas');
-  B(vx + RW + 9, bot + RW + 7, 14, 8, 1, '#BFE3C0', '🏪 סופר', 'shop');
+  B(vx + RW + 9, bot + RW + 7, 14, 8, 1, '#BFE3C0', '🛒 מכולת', 'shop', 'Grocery store');
+  TOWN.grocery = TOWN.buildings[TOWN.buildings.length - 1];
   B(vx + RW + 26, bot + RW + 7, 10, 8, 1, '#FFE0E0', '📮 דואר', 'shop');
   B(x0 - 8, F + 18, 7, 8, 1, '#F7E3C8', '', 'home');
   B(x0 - 8, hz + RW + 12, 7, 8, 1, '#E3F0D8', '', 'home');
@@ -597,14 +598,9 @@ function buildPark(floor, fence, R, pick) {
   for (const [bx, bz] of TOWN.benches) fence.push(UB(bx, 0.35, bz, 2, 0.12, 0.6, '#C88A54'), UB(bx, 0.47, bz - 0.28, 2, 0.5, 0.1, '#C88A54'), UB(bx - 0.85, 0, bz, 0.12, 0.35, 0.5, '#59606E'), UB(bx + 0.85, 0, bz, 0.12, 0.35, 0.5, '#59606E'));
 }
 
-/** A building to look at (not to go into, yet): walls, windows on every floor, a door facing the road. */
-function buildingBoxes(b, out, R) {
-  const fh = 2.2, H = b.floors * fh + 0.6;
+/** Which side of a building has its door: the side nearest to a road. */
+function doorFace(b) {
   const hw = b.w / 2, hd = b.d / 2;
-  out.push(UB(b.x, 0, b.z, b.w, H, b.d, b.color));
-  out.push(UB(b.x, H, b.z, b.w + 0.3, 0.3, b.d + 0.3, '#' + new THREE.Color(b.color).multiplyScalar(0.8).getHexString()));
-  // Which side faces a road: the door goes there.
-  // The door faces the nearest road: walk out from each side until reaching a street.
   const sides = [['S', 0, 1, hd], ['N', 0, -1, hd], ['E', 1, 0, hw], ['W', -1, 0, hw]];
   let face = 'S', best = Infinity;
   for (const [sd, dx, dz, half] of sides) {
@@ -613,6 +609,32 @@ function buildingBoxes(b, out, R) {
       if (i >= 0 && ROOMS[i].street) { best = t; face = sd; break; }
     }
   }
+  return face;
+}
+
+/**
+ * The spot on the road in front of a building's door: where a friend stands to go in.
+ * (Buildings stand on the grass, and nobody walks on the grass, so it is the nearest road spot.)
+ */
+export function doorSpot(b) {
+  if (!b) return null;
+  const face = doorFace(b);
+  const [dx, dz, half] = { S: [0, 1, b.d / 2], N: [0, -1, b.d / 2], E: [1, 0, b.w / 2], W: [-1, 0, b.w / 2] }[face];
+  for (let t = 0.3; t < 16; t += 0.25) {
+    const x = b.x + dx * (half + t), z = b.z + dz * (half + t);
+    const i = roomAt(x, z);
+    if (i >= 0 && ROOMS[i].street) return { x: x + dx * 1.0, z: z + dz * 1.0, door: { x: b.x + dx * half, z: b.z + dz * half }, face };
+  }
+  return null;
+}
+
+/** A building to look at (not to go into, yet): walls, windows on every floor, a door facing the road. */
+function buildingBoxes(b, out, R) {
+  const fh = 2.2, H = b.floors * fh + 0.6;
+  const hw = b.w / 2, hd = b.d / 2;
+  out.push(UB(b.x, 0, b.z, b.w, H, b.d, b.color));
+  out.push(UB(b.x, H, b.z, b.w + 0.3, 0.3, b.d + 0.3, '#' + new THREE.Color(b.color).multiplyScalar(0.8).getHexString()));
+  const face = doorFace(b);
   b.face = face;
   const win = (side, along, y) => {
     if (side === 'S' || side === 'N') {
@@ -647,6 +669,18 @@ function buildingBoxes(b, out, R) {
   if (b.kind === 'shop' && (face === 'S' || face === 'N')) {
     const z = b.z + (face === 'S' ? hd + 0.5 : -hd - 0.5);
     for (let k = 0; k < 6; k++) out.push(UB(b.x - 1.5 + k * 0.6, 2.15, z, 0.6, 0.12, 1.0, k % 2 ? '#FFFFFF' : b.color));
+  }
+  if (b === TOWN.grocery) {
+    // Crates of fruit and vegetables on both sides of the door.
+    const fruit = ['#E53935', '#FFB300', '#7CB342', '#FB8C00', '#8E24AA', '#43A047'];
+    [-2.6, -1.9, 1.9, 2.6].forEach((along, k) => {
+      const o = 0.45;
+      const [cx, cz] = face === 'S' || face === 'N'
+        ? [b.x + along, b.z + (face === 'S' ? hd + o : -hd - o)]
+        : [b.x + (face === 'E' ? hw + o : -hw - o), b.z + along];
+      out.push(UB(cx, 0, cz, 0.6, 0.45, 0.6, '#B07A45'));
+      out.push(UB(cx, 0.45, cz, 0.5, 0.12, 0.5, fruit[k % fruit.length]));
+    });
   }
   if (b.kind === 'home') {
     for (let k = 0; k < 4; k++) out.push(UB(b.x, H + 0.3 + k * 0.35, b.z, b.w + 0.4 - k * 1.2, 0.35, b.d + 0.4 - k * 1.2, k % 2 ? '#E0645A' : '#C8544B'));
@@ -706,7 +740,7 @@ function townSigns() {
   for (const b of TOWN.buildings) {
     if (!b.sign) continue;
     const soon = b.kind === 'shop' || b.kind === 'school';
-    const sp = label(b.sign, soon && !/סופר|דואר|קפה|גלידריה/.test(b.sign) ? 'בקרוב 🚧' : null);
+    const sp = label(b.sign, b.sub || (soon && !/מכולת|דואר|קפה|גלידריה/.test(b.sign) ? 'בקרוב 🚧' : null));
     sp.position.set(b.x, b.top + 1.3, b.z);
     g.add(sp);
   }

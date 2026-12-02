@@ -124,9 +124,8 @@ fun House3D(modifier: Modifier, buddyRooms: Map<String, Int>) {
     LaunchedEffect(ready, web) {
         val w = web ?: return@LaunchedEffect
         if (!ready) return@LaunchedEffect
-        snapshotFlow { HouseCam.request }.collect { r ->
-            if (r != null) w.evaluateJavascript("window.house && house.${r.first}", null)
-        }
+        // Every call goes through (a list, not just the latest, so two calls in a row both reach the page).
+        for (call in HouseCam.calls) w.evaluateJavascript("window.house && house.$call", null)
     }
 }
 
@@ -160,7 +159,10 @@ private fun houseJson(buddyRooms: Map<String, Int>, asleep: Boolean): String {
     val buddies = JSONArray()
     ownedBuddies().forEach { b ->
         val main = b.id == Store.starter
-        buddies.put(JSONObject().put("id", b.id).put("main", main).put("room", if (main) Store.room else buddyRooms[b.id] ?: Store.room))
+        buddies.put(
+            JSONObject().put("id", b.id).put("main", main).put("room", if (main) Store.room else buddyRooms[b.id] ?: Store.room)
+                .put("hunger", Grocery.levels[b.id] ?: 0),
+        )
     }
     // The neighbour's house: their walls, things and friends (h = 1). The page puts them in their house
     // on the street; nothing of theirs can be moved from here.
@@ -227,11 +229,25 @@ class HouseBridge(
         main.post { Store.goToRoom(room) }
     }
 
+    /** A friend got to the grocery store: with the kid (the shop opens), or alone (it buys its own food). */
+    @JavascriptInterface
+    fun onAtShop(id: String, self: Boolean) {
+        main.post { Grocery.arrived(id, self) }
+    }
+
+    /** A very hungry friend was asked to do something: it says no. */
+    @JavascriptInterface
+    fun onHungryNo(id: String) {
+        main.post { Grocery.refuse(id) }
+    }
+
     @JavascriptInterface
     fun onTapBuddy(id: String) {
         main.post {
             val guest = id.startsWith("o:")
             val b = ALL_BUDDIES.firstOrNull { it.id == id.removePrefix("o:").removePrefix("t:") } ?: return@post
+            // A hungry friend of yours talks about food (in English).
+            if (!guest && !id.startsWith("t:") && (Grocery.levels[id] ?: 0) > 0) { Grocery.talk(b); return@post }
             val lines = if (id.startsWith("t:")) townLines()
                 else Neighbors.house?.takeIf { guest }?.let { visitLines(it) } ?: boniLines()
             say(id, "${b.he}: " + lines.random())
@@ -243,12 +259,17 @@ fun wallHex(id: String): String = hex((WALLS.firstOrNull { it.id == id } ?: WALL
 
 /** Requests from the buttons under the house to the 3D page (camera, picking a friend, going to a house). */
 object HouseCam {
-    var request by mutableStateOf<Pair<String, Long>?>(null)
-    private fun send(call: String) { request = call to System.nanoTime() }
+    val calls = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+    private fun send(call: String) { calls.trySend(call) }
     /** "street", "h0" (own house), "h1" (the neighbour's), "r2" (a room). */
     fun look(where: String) = send("look(${JSONObject.quote(where)})")
     /** Choose one of your friends and fly to it. */
     fun pick(id: String) = send("pick(${JSONObject.quote(id)})")
     /** The friend you control walks to house h and goes in. */
     fun goTo(h: Int) = send("goTo($h)")
+    /** Walk to the grocery store: [id] alone (self), or the friend you control with you (id null). */
+    fun goShop(id: String?, self: Boolean) = send("goShop(${if (id == null) "null" else JSONObject.quote(id)}, $self)")
+    /** A friend says an English line (its name above it). */
+    fun sayEn(id: String, name: String, text: String) =
+        send("sayEn(${JSONObject.quote(id)}, ${JSONObject.quote(name)}, ${JSONObject.quote(text)})")
 }

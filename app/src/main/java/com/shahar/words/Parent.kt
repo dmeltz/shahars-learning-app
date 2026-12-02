@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -86,6 +87,8 @@ fun ParentScreen(onBack: () -> Unit) {
         }
         Spacer(Modifier.height(10.dp))
         SyncSettings()
+        Spacer(Modifier.height(10.dp))
+        HungerSettings()
         Spacer(Modifier.height(10.dp))
         ReportSettings()
         Spacer(Modifier.height(60.dp))
@@ -190,5 +193,23 @@ fun ExamSettings() {
     }
     if (Store.hasExam && Store.isTomer) {
         TextButton(onClick = { Store.setExam(null) }) { Text("בלי מבחן (להסתיר את הספירה לאחור)", fontSize = 16.sp) }
+    }
+}
+
+/** Hunger and the grocery store (Food.kt): on or off for the kid on screen, and a "make them hungry now" test button. */
+@Composable
+fun HungerSettings() {
+    Text("רעב ומכולת 🛒", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
+    Text(
+        "החברים של ${Store.name} נהיים רעבים בערך פעמיים ביום (רק בין 7:00 ל-21:00) ומבקשים אוכל באנגלית. " +
+            "אם לא לוקחים אותם למכולת הם מתלוננים, מפסיקים להקשיב, ובסוף קונים לבד במחיר כפול.",
+        fontSize = 15.sp, color = Ink,
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("רעב פעיל", fontSize = 17.sp, color = Ink, modifier = Modifier.weight(1f))
+        androidx.compose.material3.Switch(checked = !Store.hungerOff, onCheckedChange = { Store.changeHungerOff(!it) })
+    }
+    if (!Store.hungerOff) {
+        BigButton("😋 כל החברים רעבים עכשיו (לבדיקה)", Orange) { Hunger.makeAllHungry() }
     }
 }
