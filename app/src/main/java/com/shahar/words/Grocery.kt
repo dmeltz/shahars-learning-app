@@ -55,6 +55,10 @@ object Grocery {
     private fun tell(text: String?) { note = text; noteAt = System.currentTimeMillis() }
     /** Friends on their way to buy alone, and since when (ms), in case the walk never gets there. */
     private val alone = mutableMapOf<String, Long>()
+    /** Friends whose food was bought on this visit to the store (they eat it at home). */
+    private val basket = mutableSetOf<String>()
+    /** Food on its way to the table, and since when (ms), in case it never gets eaten on screen. */
+    private val delivering = mutableMapOf<String, Long>()
     private var lastTalk = 0L
 
     private fun buddy(id: String): Buddy? = ownedBuddies().firstOrNull { it.id == id }
@@ -87,6 +91,8 @@ object Grocery {
     fun start() {
         openFor = null
         alone.clear()
+        basket.clear()
+        delivering.clear()
         tell(Hunger.catchUp())
         refresh()
         lastTalk = 0L
@@ -111,6 +117,8 @@ object Grocery {
         ownedBuddies().filter { (levels[it.id] ?: 0) >= 3 && it.id !in alone && openFor != it.id }.forEach { goAlone(it) }
         // A walk that never got there (no way to the store): buy anyway.
         alone.entries.filter { now - it.value > 75_000 }.map { it.key }.forEach { arrived(it, true) }
+        // Food that never got to the table on screen: eaten anyway.
+        delivering.entries.filter { now - it.value > 150_000 }.map { it.key }.forEach { ate(it) }
         // Now and then a hungry friend reminds you (the very hungry ones more often).
         if (openFor == null) {
             val hungry = ownedBuddies().filter { (levels[it.id] ?: 0) in 1..2 }
@@ -136,6 +144,7 @@ object Grocery {
             refresh()
             speak(b, Hunger.boughtAloneLine(items, cost))
             tell(boughtAloneNews(b, items, cost))
+            bringHome(b.id, listOf(b.id))
         } else if (id !in alone) {
             openFor = id
         }
@@ -150,12 +159,44 @@ object Grocery {
         }
         if (Store.points < food.price) return "NOPOINTS"
         val (b, done) = Hunger.buy(food.id, openFor) ?: return ""
+        if (done) basket += b.id
         refresh()
         val line = Hunger.thanksLine(food.id, done)
         Speaker.speak("${food.en}. ${line.replace(Regex("[^\\p{ASCII}]"), "").trim()}")
         HouseCam.sayEn(b.id, b.he, line)
         if (done && shopper != null && b.id != shopper.id) HouseCam.sayEn(shopper.id, shopper.he, "${b.he} is happy now! 😊")
         return line
+    }
+
+    /** The kid left the store: the shopper takes the bag home, and everyone whose food is in it eats at the table. */
+    fun close() {
+        val shopper = openFor
+        openFor = null
+        val eaters = basket.toList()
+        basket.clear()
+        if (eaters.isEmpty() || shopper == null) return
+        buddy(shopper)?.let { speak(it, Hunger.goHomeLine()) }
+        bringHome(shopper, eaters)
+    }
+
+    private fun bringHome(shopper: String, eaters: List<String>) {
+        val list = org.json.JSONArray()
+        val now = System.currentTimeMillis()
+        eaters.forEach { id ->
+            val food = org.json.JSONArray()
+            Hunger.meal(id).want.forEach { f -> foodOf(f)?.let { food.put(it.emoji) } }
+            list.put(org.json.JSONObject().put("id", id).put("food", food))
+            delivering[id] = now
+        }
+        HouseCam.bringHome(shopper, list.toString())
+    }
+
+    /** A friend finished eating at the table (from the 3D page). */
+    fun ate(id: String) {
+        delivering.remove(id)
+        if (!Hunger.eaten(id)) return
+        refresh()
+        buddy(id)?.let { speak(it, Hunger.fullLine()) }
     }
 
     fun stop() {

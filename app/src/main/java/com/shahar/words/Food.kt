@@ -22,26 +22,26 @@ import java.time.ZoneId
 data class Food(val id: String, val emoji: String, val en: String, val he: String, val price: Int, val say: String, val staple: Boolean)
 
 val FOODS = listOf(
-    Food("pasta", "🍝", "pasta", "פסטה", 7, "pasta", true),
-    Food("rice", "🍚", "rice", "אורז", 7, "rice", true),
-    Food("bread", "🍞", "bread", "לחם", 6, "bread", true),
-    Food("cheese", "🧀", "cheese", "גבינה", 7, "cheese", true),
-    Food("eggs", "🥚", "eggs", "ביצים", 6, "eggs", true),
-    Food("milk", "🥛", "milk", "חלב", 5, "milk", true),
-    Food("apple", "🍎", "apple", "תפוח", 4, "an apple", false),
-    Food("banana", "🍌", "banana", "בננה", 4, "a banana", false),
-    Food("orange", "🍊", "orange", "תפוז", 4, "an orange", false),
-    Food("grapes", "🍇", "grapes", "ענבים", 5, "grapes", false),
-    Food("strawberry", "🍓", "strawberries", "תותים", 5, "strawberries", false),
-    Food("watermelon", "🍉", "watermelon", "אבטיח", 6, "a watermelon", false),
-    Food("pear", "🍐", "pear", "אגס", 4, "a pear", false),
-    Food("carrot", "🥕", "carrot", "גזר", 3, "a carrot", false),
-    Food("tomato", "🍅", "tomato", "עגבנייה", 3, "a tomato", false),
-    Food("cucumber", "🥒", "cucumber", "מלפפון", 3, "a cucumber", false),
-    Food("corn", "🌽", "corn", "תירס", 4, "corn", false),
-    Food("broccoli", "🥦", "broccoli", "ברוקולי", 4, "broccoli", false),
-    Food("potato", "🥔", "potato", "תפוח אדמה", 3, "a potato", false),
-    Food("pepper", "🫑", "pepper", "פלפל", 3, "a pepper", false),
+    Food("pasta", "🍝", "pasta", "פסטה", 30, "pasta", true),
+    Food("rice", "🍚", "rice", "אורז", 30, "rice", true),
+    Food("bread", "🍞", "bread", "לחם", 26, "bread", true),
+    Food("cheese", "🧀", "cheese", "גבינה", 32, "cheese", true),
+    Food("eggs", "🥚", "eggs", "ביצים", 28, "eggs", true),
+    Food("milk", "🥛", "milk", "חלב", 26, "milk", true),
+    Food("apple", "🍎", "apple", "תפוח", 20, "an apple", false),
+    Food("banana", "🍌", "banana", "בננה", 20, "a banana", false),
+    Food("orange", "🍊", "orange", "תפוז", 20, "an orange", false),
+    Food("grapes", "🍇", "grapes", "ענבים", 24, "grapes", false),
+    Food("strawberry", "🍓", "strawberries", "תותים", 24, "strawberries", false),
+    Food("watermelon", "🍉", "watermelon", "אבטיח", 26, "a watermelon", false),
+    Food("pear", "🍐", "pear", "אגס", 20, "a pear", false),
+    Food("carrot", "🥕", "carrot", "גזר", 18, "a carrot", false),
+    Food("tomato", "🍅", "tomato", "עגבנייה", 18, "a tomato", false),
+    Food("cucumber", "🥒", "cucumber", "מלפפון", 18, "a cucumber", false),
+    Food("corn", "🌽", "corn", "תירס", 20, "corn", false),
+    Food("broccoli", "🥦", "broccoli", "ברוקולי", 22, "broccoli", false),
+    Food("potato", "🥔", "potato", "תפוח אדמה", 18, "a potato", false),
+    Food("pepper", "🫑", "pepper", "פלפל", 18, "a pepper", false),
 )
 
 fun foodOf(id: String): Food? = FOODS.firstOrNull { it.id == id }
@@ -49,6 +49,8 @@ fun foodOf(id: String): Food? = FOODS.firstOrNull { it.id == id }
 /** One friend's meals: when it last ate (ms), how long it has been hungry with the kid around (s), what it wants, and what was bought already. */
 data class Meal(val fed: Long, val seen: Int, val want: List<String>, val got: List<String> = emptyList()) {
     val missing: List<String> get() = want.filter { it !in got }
+    /** All the food is bought: on its way home to the dining table, not eaten yet. */
+    val bought: Boolean get() = want.isNotEmpty() && missing.isEmpty()
     fun toJson(): JSONObject = JSONObject().put("fed", fed).put("seen", seen).put("want", JSONArray(want)).put("got", JSONArray(got))
 
     companion object {
@@ -117,7 +119,7 @@ object Hunger {
 
     /** 0 fine, 1 hungry (asks), 2 very hungry (complains, won't listen), 3 off to buy food alone. */
     fun level(id: String, now: Long = System.currentTimeMillis()): Int {
-        if (Store.hungerOff || !Store.food.containsKey(id) || hungryMs(id, now) < 0) return 0
+        if (Store.hungerOff || !Store.food.containsKey(id) || meal(id).bought || hungryMs(id, now) < 0) return 0
         val seen = meal(id).seen
         return when {
             seen >= SELF_SECONDS -> 3
@@ -150,18 +152,18 @@ object Hunger {
         val got = m.got + foodId
         val done = m.want.all { it in got }
         Store.points -= food.price
-        Store.food[b.id] = if (done) Meal.fresh() else m.copy(got = got)
+        Store.food[b.id] = m.copy(got = got) // all bought: eaten at home (eaten())
         Store.save()
         return b to done
     }
 
     /** A friend buys its food alone: double price (points never go below zero). Returns what it bought and the cost. */
-    fun buyAlone(id: String): Pair<List<String>, Int> {
+    fun buyAlone(id: String, eatNow: Boolean = false): Pair<List<String>, Int> {
         val m = meal(id)
         val items = m.missing
         val cost = price(items) * SELF_FACTOR
         Store.points = maxOf(0, Store.points - cost)
-        Store.food[id] = Meal.fresh()
+        Store.food[id] = if (eatNow) Meal.fresh() else m.copy(got = m.want)
         Store.save()
         return items to cost
     }
@@ -176,8 +178,12 @@ object Hunger {
         val now = System.currentTimeMillis()
         val lines = mutableListOf<String>()
         ownedBuddies().forEach { b ->
-            if (hungryMs(b.id, now) >= ALONE_HOURS * HOUR) {
-                val (items, cost) = buyAlone(b.id)
+            if (meal(b.id).bought) {
+                // Bought last time but the kid left before it got to the table: eaten meanwhile.
+                Store.food[b.id] = Meal.fresh(now)
+                Store.save()
+            } else if (hungryMs(b.id, now) >= ALONE_HOURS * HOUR) {
+                val (items, cost) = buyAlone(b.id, eatNow = true)
                 lines += boughtAloneNews(b, items, cost)
             }
         }
@@ -198,6 +204,14 @@ object Hunger {
             if (after != before) changed += b to after
         }
         return changed
+    }
+
+    /** The friend ate its food at the table: full again. */
+    fun eaten(id: String): Boolean {
+        if (!meal(id).bought) return false
+        Store.food[id] = Meal.fresh()
+        Store.save()
+        return true
     }
 
     /** Parent's test button: every friend is hungry right now (just hungry, not yet going alone). */
@@ -245,14 +259,18 @@ object Hunger {
         "First food, then play! 🛒",
     ).random()
 
+    fun fullLine(): String = listOf("Yummy! I'm full now. Thank you! 😊", "That was yummy! 😋", "Mmm, delicious! I'm not hungry now! 😊").random()
+
+    fun goHomeLine(): String = "Let's go home and eat! 🏠"
+
     fun goingAloneLine(): String = "OK, I'm going to the store by myself! 😤🛒"
 
     fun boughtAloneLine(items: List<String>, cost: Int): String =
-        "I bought ${foodList(items)} by myself. It cost $cost points! ${foodEmojis(items)}"
+        "I bought ${foodList(items)} by myself. It cost $cost points! Now I'm going home to eat. ${foodEmojis(items)}"
 
     fun thanksLine(foodId: String, done: Boolean): String {
         val f = foodOf(foodId)?.en ?: "it"
-        return if (done) listOf("Thank you! Yummy! 😋", "Yummy! I love $f! Thank you! 😋", "Thank you! Now I'm not hungry! 😊").random()
+        return if (done) listOf("Thank you! Let's go home and eat! 🏠", "Yes, $f! Thank you! Now let's go home! 🏠").random()
         else listOf("Thank you! I love $f!", "Yes! $f! Thank you!").random()
     }
 

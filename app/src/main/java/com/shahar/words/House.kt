@@ -92,7 +92,7 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
         TopBar("הבית שלי", onBack)
         // Friends get hungry; the grocery store opens when you walk a friend to it.
         HungerClock()
-        Grocery.openFor?.let { id -> GroceryDialog(id) { Grocery.openFor = null } }
+        Grocery.openFor?.let { id -> GroceryDialog(id) { Grocery.close() } }
         // The other kid's house on the street: read from the cloud each time you come in.
         val me = Store.profile ?: SHAHAR
         LaunchedEffect(me) { Neighbors.load(otherKid(me)) }

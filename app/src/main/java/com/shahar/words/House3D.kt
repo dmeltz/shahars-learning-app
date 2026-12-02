@@ -235,6 +235,12 @@ class HouseBridge(
         main.post { Grocery.arrived(id, self) }
     }
 
+    /** A friend ate the food at the dining table. */
+    @JavascriptInterface
+    fun onAte(id: String) {
+        main.post { Grocery.ate(id) }
+    }
+
     /** A very hungry friend was asked to do something: it says no. */
     @JavascriptInterface
     fun onHungryNo(id: String) {
@@ -269,6 +275,8 @@ object HouseCam {
     fun goTo(h: Int) = send("goTo($h)")
     /** Walk to the grocery store: [id] alone (self), or the friend you control with you (id null). */
     fun goShop(id: String?, self: Boolean) = send("goShop(${if (id == null) "null" else JSONObject.quote(id)}, $self)")
+    /** [shopper] carries the food home; the friends in [eaters] (a JSON list) eat it at the table. */
+    fun bringHome(shopper: String, eaters: String) = send("bringHome(${JSONObject.quote(shopper)}, $eaters)")
     /** A friend says an English line (its name above it). */
     fun sayEn(id: String, name: String, text: String) =
         send("sayEn(${JSONObject.quote(id)}, ${JSONObject.quote(name)}, ${JSONObject.quote(text)})")
