@@ -300,8 +300,7 @@ fun ShopScreen(onBack: () -> Unit, onHouse: () -> Unit) {
                 }
                 items(SHOP.filter { it.room == r }) { item ->
                     val count = Store.countOf(item)
-                    val owned = count > 0 && !item.multi
-                    ShopCard(item.emoji, item.he, item.en, item.price, owned, voxName = "vox_item_${item.id}", have = if (item.multi) count else 0) {
+                    ShopCard(item.emoji, item.he, item.en, item.price, false, voxName = "vox_item_${item.id}", have = count) {
                         if (Store.buy(item)) {
                             Toast.makeText(ctx, "קנית ${item.he}! מחכה לך ב$roomName 🏠", Toast.LENGTH_SHORT).show()
                         } else {
