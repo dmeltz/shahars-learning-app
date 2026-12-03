@@ -159,7 +159,7 @@ private fun digitQ(): ChoiceQ {
     } else {
         val d = rnd(1, 7); val s = 12 * d
         val (opts, idx) = digitChoice(d)
-        ChoiceQ("math:digit", title, "△△ + △ = $s", opts, idx,
+        ChoiceQ("math:digit", "△△ הוא מספר דו־סִפְרָתִי שֶׁבּוֹ אוֹתָהּ סִפְרָה פַּעֲמַיִם (כְּמוֹ 33). אֵיזוֹ סִפְרָה הִיא △?", "△△ + △ = $s", opts, idx,
             "מנסים את הספרה $d:\n$d$d + $d = $s\nנכון! △△ הוא מספר עם אותה ספרה פעמיים, כמו 33 או 55.", ltr = true)
     }
 }

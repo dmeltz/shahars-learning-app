@@ -149,8 +149,8 @@ fun QuestionView(q: Q, onDone: (Boolean, Int) -> Unit) {
 }
 
 @Composable
-fun Prompt(text: String) {
-    BoniSays(text, BoniMood.HAPPY, Purple, size = 60.dp, fontSize = 19)
+fun Prompt(text: String, highlight: String = "") {
+    BoniSays(text, BoniMood.HAPPY, Purple, size = 60.dp, fontSize = 19, highlight = highlight)
 }
 
 @Composable

@@ -522,11 +522,16 @@ function buildTown(floor, fence, R, pick) {
       floor.push(l.axis === 'x' ? UB(x, 0, z, 1.4, 0.02, 0.18, '#FFFFFF') : UB(x, 0, z, 0.18, 0.02, 1.4, '#FFFFFF'));
     }
   }
-  // Zebra crossings next to the middle crossing.
-  const vl = TOWN.lines[4], hl = TOWN.lines[5];
-  for (let k = -2; k <= 2; k++) {
-    for (const dz of [-4.2, 4.2]) floor.push(UB(vl.c + k * 0.9, 0, hl.c + dz, 0.5, 0.02, 1.6, '#FFFFFF'));
-    for (const dx of [-4.2, 4.2]) floor.push(UB(vl.c + dx, 0, hl.c + k * 0.9, 1.6, 0.02, 0.5, '#FFFFFF'));
+  // Zebra crossings at every crossing, on each side where a road goes on (corners have two, T-crossings three).
+  for (const vl of TOWN.lines.filter((l) => l.axis === 'z')) {
+    for (const hl of TOWN.lines.filter((l) => l.axis === 'x')) {
+      const X = vl.c, Z = hl.c;
+      if (X < hl.a - 2.6 || X > hl.b + 2.6 || Z < vl.a - 2.6 || Z > vl.b + 2.6) continue; // they don't meet
+      for (let k = -2; k <= 2; k++) {
+        for (const dz of [-4.2, 4.2]) if (Z + dz > vl.a && Z + dz < vl.b) floor.push(UB(X + k * 0.9, 0, Z + dz, 0.5, 0.02, 1.6, '#FFFFFF'));
+        for (const dx of [-4.2, 4.2]) if (X + dx > hl.a && X + dx < hl.b) floor.push(UB(X + dx, 0, Z + k * 0.9, 1.6, 0.02, 0.5, '#FFFFFF'));
+      }
+    }
   }
   // Hedges along the top of the ring where there is no house.
   for (let x = Math.floor(x0) + 0.5; x < x1; x += 1) {
