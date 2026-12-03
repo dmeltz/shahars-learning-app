@@ -506,6 +506,8 @@ export const SEATS = {
   armchair: { y: 9.5, spots: [[0, 1]] },
   beanbag: { y: 8.5, spots: [[0, 1]] },
   chair: { y: 10.5, spots: [[0, 1]] },
+  // The piano's own bench: the friend sits on it facing the keys.
+  piano: { y: 7.5, spots: [[0, 16, Math.PI]] },
   toilet: { y: 8.8, spots: [[0, 1.8]], kind: 'toilet' },
   bathtub: { y: 4, spots: [[-7, 0, Math.PI / 2]], kind: 'bath' },
   bed: { y: 13, spots: [[0, 9.5]], kind: 'bed' },

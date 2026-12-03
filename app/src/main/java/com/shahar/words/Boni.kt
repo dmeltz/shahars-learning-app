@@ -23,7 +23,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -147,12 +152,19 @@ fun BoniSays(
     color: Color = Ink,
     size: Dp = 76.dp,
     fontSize: Int = 20,
+    highlight: String = "",
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Boni(mood, size, bounce = mood == BoniMood.CHEER)
         Spacer(Modifier.width(8.dp))
+        // The key word of the question (like "ההפך") stands out, so it isn't missed.
+        val at = if (highlight.isEmpty()) -1 else text.indexOf(highlight)
         Text(
-            text,
+            if (at < 0) AnnotatedString(text) else buildAnnotatedString {
+                append(text.substring(0, at))
+                withStyle(SpanStyle(color = Color(0xFFE0457B), background = Color(0xFFFFE3EE), textDecoration = TextDecoration.Underline)) { append(highlight) }
+                append(text.substring(at + highlight.length))
+            },
             fontSize = fontSize.sp,
             fontWeight = FontWeight.Bold,
             color = color,

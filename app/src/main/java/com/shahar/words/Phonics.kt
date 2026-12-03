@@ -396,7 +396,8 @@ fun PhonicsQuestion(s: PStage, q: PQ, onDone: (Boolean) -> Unit) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Prompt(when (q.kind) {
                 PKind.SOUND -> "איך זה נשמע?"
-                PKind.FIRST -> s.firstPrompt
+                // x is heard at the end of its word (fox), so ask about the last letter there.
+                PKind.FIRST -> if (q.item.hint == "בסוף המילה") "באיזו אות מסתיימת המילה?" else s.firstPrompt
                 PKind.READ -> Store.g("קראי את המילה ובחרי תמונה:", "קרא את המילה ובחר תמונה:")
                 PKind.HEAR -> Store.g("הקשיבי: איזו מילה שמעת?", "תקשיב: איזו מילה שמעת?")
             })
