@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlin.random.Random
 
@@ -131,7 +132,7 @@ fun oppositeQ(w: HeWord): ChoiceQ {
     // A tricky option: the word that means the same, not the opposite.
     val wrong = listOf(w.syn).filter { it.isNotEmpty() } + others(w).map { it.opp }.filter { it.isNotEmpty() && it != w.opp } + others(w).map { it.word }
     val (opts, idx) = shuffleChoice(w.opp, wrong)
-    return ChoiceQ(heKey(w), "מה ההפך של \"${w.word}\"?", s, opts, idx,
+    return ChoiceQ(heKey(w), "↔️ מה ההפך של \"${w.word}\"?", s, opts, idx,
         "ההפך של \"${w.word}\" הוא \"${w.opp}\"." + (if (w.syn.isNotEmpty()) " (\"${w.syn}\" זה דומה, לא הפוך.)" else ""), mark = w.form)
 }
 
@@ -343,7 +344,7 @@ fun BodyCard(q: ChoiceQ) {
     ) {
         if (q.ltr) {
             q.body.split("\n").forEach {
-                Text(it, fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center,
+                Text(tightShapes(it), fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center,
                     style = TextStyle(textDirection = TextDirection.Ltr))
             }
         } else {
@@ -452,11 +453,25 @@ fun ExplainBox(explain: String) {
     }
 }
 
+/** Wrapped in a left-to-right isolate, so an RTL screen can't flip "66 + 6 = 72" into "72 = 6 + 66". */
+fun ltrIsolate(s: String) = "\u2066$s\u2069"
+
+/**
+ * An exercise for the body card. Shapes that stand for digits sit close together, so "△△" reads as
+ * one two-digit number and not as two things.
+ */
+fun tightShapes(s: String): AnnotatedString = buildAnnotatedString {
+    val t = ltrIsolate(s)
+    t.forEachIndexed { i, c ->
+        if (c == '△' && t.getOrNull(i + 1) == '△') withStyle(SpanStyle(letterSpacing = (-0.3).em)) { append(c) } else append(c)
+    }
+}
+
 /** An exercise on its own row, left to right. */
 @Composable
 fun MathLine(text: String, size: Int) {
     Text(
-        text, fontSize = size.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center,
+        ltrIsolate(text), fontSize = size.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center,
         style = TextStyle(textDirection = TextDirection.Ltr), modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -466,13 +481,16 @@ fun ChoiceView(q: ChoiceQ, onDone: (Boolean, Int) -> Unit) {
     var chosen by remember(q) { mutableIntStateOf(-1) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         q.passage?.let { PassageView(it) }
-        Prompt(q.title)
+        Prompt(q.title, highlight = if (q.title.contains("מה ההפך")) "ההפך" else "")
         if (q.body.isNotEmpty()) BodyCard(q)
         OptionGrid(q.options, q.answer, chosen, q.ltr) { chosen = it; Stats.picked(q.options[it]) }
         if (chosen >= 0) {
             val ok = chosen == q.answer
+            // Picked the word that means the same on an "opposite" question: say so first.
+            val same = !ok && q.explain.contains("\"${q.options[chosen]}\" זה דומה")
+            val explain = (if (same) "שים לב: שאלו על ההפך! בחרת מילה שאומרת אותו דבר.\n" else "") + q.explain
             // When he's right he sees the explanation only for math, where the way matters.
-            PrepFeedback(ok, q.pts, if (ok && !q.ltr) "" else q.explain)
+            PrepFeedback(ok, q.pts, if (ok && !q.ltr) "" else explain)
             BigButton("הבא", Purple) { onDone(ok, if (ok) q.pts else -penalty(q.pts)) }
         }
     }
