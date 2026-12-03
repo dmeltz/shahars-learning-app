@@ -148,6 +148,10 @@ object Store {
     val items = mutableStateMapOf<String, Placement>()
     val walls = mutableStateListOf("cream")
     val buddies = mutableStateListOf("boni")
+    /** Each friend's meals (Food.kt): when it ate, what it wants now. */
+    val food = mutableStateMapOf<String, Meal>()
+    /** A parent turned hunger off for this kid. */
+    var hungerOff by mutableStateOf(false)
     /** The first, free friend. Shahar got Boni; Tomer picks his own on his first visit. */
     var starter by mutableStateOf("boni")
     /** The house template (layouts.json). Everyone starts in "classic" and picks once on their next house visit. */
@@ -280,6 +284,11 @@ object Store {
         for (i in 0 until bl.length()) buddies.add(bl.getString(i))
         buddies.retainAll { id -> ALL_BUDDIES.any { it.id == id } }
         if (starter.isNotEmpty() && !buddies.contains(starter)) buddies.add(0, starter)
+
+        hungerOff = prefs.getBoolean("hungerOff", false)
+        food.clear()
+        val fo = JSONObject(prefs.getString("food", "{}") ?: "{}")
+        fo.keys().forEach { k -> fo.optJSONObject(k)?.let { food[k] = Meal.parse(it) } }
     }
 
     fun save() {
@@ -315,6 +324,8 @@ object Store {
             .putBoolean("layoutChosen", layoutChosen)
             .putString("layouts", JSONArray(boughtLayouts.toList()).toString())
             .putBoolean("englishPaused", englishPaused)
+            .putBoolean("hungerOff", hungerOff)
+            .putString("food", JSONObject().also { o -> food.forEach { (k, m) -> o.put(k, m.toJson()) } }.toString())
             .apply()
         WordsWidget.updateAll(appContext)
         profile?.let { Sync.changed(it) }
@@ -529,6 +540,13 @@ object Store {
 
     fun setExam(date: LocalDate?) {
         examDay = date?.toEpochDay() ?: NO_EXAM
+        save()
+    }
+
+    fun changeHungerOff(off: Boolean) {
+        hungerOff = off
+        // Back on: everyone has just eaten (no bill for the days it was off).
+        if (!off) food.clear()
         save()
     }
 

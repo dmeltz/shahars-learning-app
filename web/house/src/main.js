@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { boxesGroup, boxesBounds, hashStr, rng } from './voxel.js';
 import { ITEM_MODELS, ITEM_META, SEATS } from './items.js';
 import { makeCharacter, pose, CHAR_IDS } from './chars.js';
-import { ROOMS, HOUSE, HOME, HOUSES, STREET, TOWN, houseOf, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES } from './world.js';
+import { ROOMS, HOUSE, HOME, HOUSES, STREET, TOWN, houseOf, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES, doorSpot } from './world.js';
 import { makeBlocker, findPath, BODY } from './nav.js';
 import { createTraffic } from './town.js';
 
@@ -17,6 +17,9 @@ const fake = {
   onStore(id) { console.log('store', id); demoState.items = demoState.items.map((it) => (it.id === id ? { ...it, inRoom: false } : it)); house.setState(JSON.stringify(demoState)); },
   onTapBuddy(id) { house.say(id, 'שלום! אני ' + id); },
   onFocus(room) { console.log('focus', room); },
+  onAtShop(id, self) { console.log('at shop', id, self); },
+  onAte(id) { console.log('ate', id); },
+  onHungryNo(id) { house.sayEn(id, id, "No! I'm hungry! Take me to the grocery store! 😤"); },
 };
 // Every call to the app is wrapped, so a problem there can never stop the house from drawing.
 const bridge = {};
@@ -186,6 +189,8 @@ function startHouse() {
   let focusRoom = 0;
   let follow = null; // a friend the camera follows while it walks somewhere
   const traffic = createTraffic(scene);
+  // The grocery store in the town: the spot on the road in front of its door.
+  const GROCERY = STREET >= 0 ? doorSpot(TOWN.grocery) : null;
   // Zoomed all the way out you see the whole town.
   const MAX_DIST = Math.max(34, Math.max(HOUSE.x1 - HOUSE.x0, HOUSE.z1 - HOUSE.z0) * 1.05);
   let overview = false;
@@ -402,6 +407,8 @@ function startHouse() {
       }
       c.main = b.main;
       c.index = i;
+      // Hunger (from the app): 0 fine, 1 hungry, 2 very hungry (won't do what you ask), 3 goes shopping alone.
+      c.hunger = b.hunger || 0;
       // Another kid's friends: you can talk to them, but not walk them around.
       c.guest = !!b.locked;
       if (b.town) { c.town = true; c.awake = true; }
@@ -435,7 +442,18 @@ function startHouse() {
     if (!c) return;
     c.awake = true;
     c.talk = text;
+    c.talkName = null;
     c.talkT = 3.2;
+    c.cheerT = cheer ? 1.6 : 0;
+  }
+  /** An English line (read out loud by the app): left to right, with the friend's name above it, and it stays longer. */
+  function sayEn(id, name, text, cheer = false) {
+    const c = chars.get(id);
+    if (!c) return;
+    c.awake = true;
+    c.talk = text;
+    c.talkName = name || null;
+    c.talkT = Math.max(4.5, Math.min(9, text.length * 0.12));
     c.cheerT = cheer ? 1.6 : 0;
   }
 
@@ -476,6 +494,38 @@ function startHouse() {
     c.task = null;
     say(c.id, OH_OH[Math.floor(Math.random() * OH_OH.length)], false);
     c.shakeT = 0.6;
+  }
+  /** A very hungry friend says no (the app picks the words and reads them out loud). */
+  function refuse(c) {
+    c.shakeT = 0.6;
+    bridge.onHungryNo(c.id);
+  }
+  /**
+   * Walk a friend to the grocery store. With the kid (self = false): the camera follows, and the shop
+   * opens when it gets there. Alone (self = true): it buys its food by itself and comes back home.
+   */
+  function goShop(c, self) {
+    if (!GROCERY || !c) return false;
+    c.awake = true;
+    c.task = null;
+    c.kick = null;
+    standUp(c);
+    const way = planWay(c, GROCERY.x, GROCERY.z);
+    if (!way) { if (!self) ohOh(c); return false; }
+    c.path = way;
+    c.goal = way.length ? way[way.length - 1].clone() : null;
+    c.waitT = 0;
+    c.stayT = 60;
+    if (self) {
+      c.selfShop = true;
+      c.task = { type: 'shop' };
+      if (selected === c.id) select(null);
+      if (!way.length) arrive(c);
+    } else {
+      showMarker(GROCERY);
+      c.atShop = false;
+    }
+    return true;
   }
   /** Send a friend to a spot the kid tapped. */
   function sendTo(c, x, z) {
@@ -569,6 +619,7 @@ function startHouse() {
     c.path = [];
     c.goal = null;
     placeSeated(c, rec);
+    if (c.eatAfter) { c.eatAfter = false; c.seatT = Math.max(c.seatT, EAT_T + 3); beginEat(c); return; }
     say(c.id, pick(SIT_LINES[sp.kind]), false);
   }
   function placeSeated(c, rec) {
@@ -622,10 +673,22 @@ function startHouse() {
     const task = c.task;
     c.task = null;
     if (!task) return;
+    if (task.type === 'shop') {
+      // Went to the grocery store alone: the app buys the food (and takes the points), then home again.
+      c.selfShop = false;
+      c.atShop = true;
+      c.holder.rotation.y = GROCERY ? Math.atan2(GROCERY.door.x - c.holder.position.x, GROCERY.door.z - c.holder.position.z) : 0;
+      c.homeT = 6; // home again (if the app does not send it home with the food first)
+      bridge.onAtShop(c.id, true);
+      return;
+    }
+    if (task.type === 'deliver') { deliver(c, task.eaters); return; }
+    if (task.type === 'eat') { beginEat(c); return; }
     const rec = items.get(task.id);
-    if (!rec) return;
+    if (!rec) { if (c.eatAfter) { c.eatAfter = false; beginEat(c); } return; }
     if (task.type === 'sit') {
       if (seatOf(rec) && !seatTaken(rec, task.i, c)) sitDown(c, rec, task.i, task.forever);
+      else if (c.eatAfter) { c.eatAfter = false; beginEat(c); }
     } else if (task.type === 'kick') {
       const p = c.holder.position;
       const d = Math.hypot(rec.x - p.x, rec.z - p.z);
@@ -759,7 +822,7 @@ function startHouse() {
 
   /** Friends sometimes sit down or play with the ball on their own. */
   function maybeDoSomething(c) {
-    if (Math.random() > 0.3) return false;
+    if (Math.random() > 0.3 || c.hunger >= 2) return false;
     const room = roomAt(c.holder.position.x, c.holder.position.z);
     const here = [...items.values()].filter((r) => r.room === room && !r.wall);
     const balls = here.filter((r) => mid(r.data) === 'ball' && !r.vel);
@@ -770,20 +833,33 @@ function startHouse() {
   }
 
   // ---------- Speech bubbles ----------
-  function bubbleFor(c, text) {
+  function bubbleFor(c, text, name) {
     if (!c.bubble) {
       c.bubble = document.createElement('div');
       c.bubble.className = 'bubble';
       overlay.appendChild(c.bubble);
     }
-    if (c.bubble.textContent !== text) c.bubble.textContent = text;
+    const key = (name || '') + '|' + text;
+    if (c.bubble.dataset.key !== key) {
+      c.bubble.dataset.key = key;
+      c.bubble.textContent = '';
+      c.bubble.classList.toggle('en', !!name);
+      if (name) {
+        const n = document.createElement('div');
+        n.className = 'who';
+        n.textContent = name;
+        c.bubble.appendChild(n);
+      }
+      c.bubble.appendChild(document.createTextNode(text));
+    }
     const p = c.holder.position.clone();
     p.y += 1.95;
     p.project(camera);
     const x = (p.x * 0.5 + 0.5) * window.innerWidth;
     const y = (-p.y * 0.5 + 0.5) * window.innerHeight;
     c.bubble.style.display = p.z < 1 ? 'block' : 'none';
-    c.bubble.style.left = Math.round(Math.min(window.innerWidth - 90, Math.max(90, x))) + 'px';
+    const half = name ? Math.min(120, window.innerWidth / 2 - 4) : 90;
+    c.bubble.style.left = Math.round(Math.min(window.innerWidth - half, Math.max(half, x))) + 'px';
     c.bubble.style.top = Math.round(Math.max(30, y)) + 'px';
   }
 
@@ -915,6 +991,8 @@ function startHouse() {
       const p = hit ? hit.point.clone().setY(0) : floorPoint(x, y);
       if (!c || !p) return;
       const rec = hit && hit.kind === 'item' ? items.get(hit.id) : null;
+      // Too hungry to play: it only goes where the food is.
+      if (c.hunger >= 2 && !(GROCERY && !rec && Math.hypot(p.x - GROCERY.x, p.z - GROCERY.z) < 9)) { refuse(c); return; }
       if (rec && seatOf(rec)) { c.awake = true; c.stayT = 25; goSit(c, rec, p, false); return; }
       if (rec && mid(rec.data) === 'ball') { c.awake = true; goKick(c, rec, false); return; }
       if (roomAt(p.x, p.z) < 0) { select(null); return; }
@@ -1082,6 +1160,8 @@ function startHouse() {
   joy.querySelector('.close').addEventListener('click', (e) => { e.stopPropagation(); select(null); });
 
   function select(id) {
+    const sc = id && chars.get(id);
+    if (sc && sc.selfShop) { bridge.onHungryNo(id); id = null; }
     selected = id && chars.has(id) ? id : null;
     ring.visible = !!selected;
     joy.style.display = selected ? 'block' : 'none';
@@ -1238,7 +1318,9 @@ function startHouse() {
       } else if (c.path.length) {
         const tgt = c.path[0];
         const d = new THREE.Vector3().subVectors(tgt, c.holder.position).setY(0);
-        const speed = c.main || c.goal ? 3.2 : 1.6;
+        // On the town's roads (long ways) a friend you walk somewhere hurries a bit.
+        const road = !c.town && c.goal && (ROOMS[roomAt(c.holder.position.x, c.holder.position.z)] || {}).street;
+        const speed = (c.main || c.goal ? 3.2 : 1.6) * (road ? 1.8 : 1);
         const step = speed * dt;
         // Another friend stepped into the way?
         const nx = c.holder.position.x + (d.length() > 0 ? (d.x / d.length()) * Math.min(step, d.length()) : 0);
@@ -1321,6 +1403,7 @@ function startHouse() {
         }
       }
       if (c.kick) kickStep(c, dt);
+      if (c.eatT > 0) eatStep(c, dt);
       // "Oh-oh": a little head shake.
       if (c.shakeT > 0) {
         c.shakeT -= dt;
@@ -1337,11 +1420,12 @@ function startHouse() {
         line = sleepLine;
         sleepShown = true;
       }
-      if (line) bubbleFor(c, line);
+      if (line) bubbleFor(c, line, c.talkT > 0 ? c.talkName : null);
       else if (c.bubble) c.bubble.style.display = 'none';
       c.asleep = asleep || (c.seat && c.seat.kind === 'bed');
     }
     for (const rec of [...rolling]) ballStep(rec, dt);
+    shopCheck(dt);
     if (markT > 0) {
       markT -= dt;
       markMat.opacity = Math.min(1, markT * 1.5);
@@ -1350,6 +1434,170 @@ function startHouse() {
     // Floating Z's above sleeping friends.
     updateZz(dt);
     renderer.render(scene, camera);
+  }
+
+  // ---------- Food home: the shopper carries the bag to the dining table, and the hungry ones eat there ----------
+  const EAT_T = 7;
+  const foodOnTable = []; // { sprite, eater }
+  function emojiSprite(e) {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 96;
+    const x = cv.getContext('2d');
+    x.font = '76px sans-serif';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillText(e, 48, 54);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false }));
+    sp.scale.set(0.42, 0.42, 0.42);
+    return sp;
+  }
+  /** The kid's own dining table (or the living-room table, or else the middle of the dining room). */
+  function tableSpot() {
+    const own = [...items.values()].filter((r) => !r.data.locked && !r.wall && houseOf(r.room) === 0);
+    const t = own.find((r) => mid(r.data) === 'table') || own.find((r) => mid(r.data) === 'coffee');
+    if (t) {
+      const { hx, hz } = itemHalf(mid(t.data), t.data.rot || 0);
+      return { x: t.x, z: t.z, y: (ITEM_META[mid(t.data)] || {}).surface || 0.8, hx, hz, room: t.room, rec: t };
+    }
+    const r = HOUSES[0].first + 1;
+    const c = roomCenter(r);
+    return { x: c.x, z: c.z, y: 0.05, hx: 0.3, hz: 0.3, room: r, rec: null };
+  }
+  /** A free floor spot right next to the table, the nearest one to the friend. */
+  function besideTable(c, T) {
+    const b = blockerFor(c);
+    let best = null, bd = Infinity;
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
+      const x = T.x + Math.cos(a) * (T.hx + 0.5), z = T.z + Math.sin(a) * (T.hz + 0.5);
+      if (roomAt(x, z) !== T.room || b.blocked(x, z)) continue;
+      const d = Math.hypot(x - c.holder.position.x, z - c.holder.position.z);
+      if (d < bd) { bd = d; best = { x, z }; }
+    }
+    return best;
+  }
+  function walkTo(c, x, z, task) {
+    standUp(c);
+    c.kick = null;
+    const way = planWay(c, x, z);
+    if (!way) return false;
+    c.path = way;
+    c.goal = way.length ? way[way.length - 1].clone() : null;
+    c.waitT = 0;
+    c.stayT = 60;
+    c.task = task;
+    if (!way.length) arrive(c);
+    return true;
+  }
+  function setBag(c, on) {
+    if (!c.bag) {
+      c.bag = new THREE.Group();
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.2), new THREE.MeshLambertMaterial({ color: '#C8A26B' }));
+      const top = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.12), new THREE.MeshLambertMaterial({ color: '#5CC23A' }));
+      top.position.y = 0.22;
+      c.bag.add(m, top);
+      c.bag.position.set(0.42, 0.62, 0.12);
+      c.holder.add(c.bag);
+    }
+    c.bag.visible = on;
+  }
+  /** The app: [shopper] brings home the food; each of [eaters] ({id, food: [emojis]}) eats at the table. */
+  function bringHome(shopperId, eaters) {
+    const c = chars.get(shopperId);
+    if (!eaters || !eaters.length) return false;
+    if (!c) { deliver(null, eaters); return true; }
+    c.homeT = 0;
+    c.selfShop = false;
+    if (selected === c.id) select(null);
+    const T = tableSpot();
+    const spot = besideTable(c, T) || { x: T.x, z: T.z + T.hz + 0.5 };
+    setBag(c, true);
+    if (!walkTo(c, spot.x, spot.z, { type: 'deliver', eaters })) deliver(c, eaters);
+    if (selected !== c.id) follow = c.id;
+    return true;
+  }
+  function deliver(c, eaters) {
+    if (c) setBag(c, false);
+    const T = tableSpot();
+    const all = [];
+    for (const e of eaters) for (const f of e.food || []) all.push({ f, eater: e.id });
+    all.forEach((q, k) => {
+      const sp = emojiSprite(q.f);
+      const a = (k / Math.max(1, all.length)) * Math.PI * 2;
+      sp.position.set(T.x + Math.cos(a) * Math.min(0.5, T.hx * 0.6), T.y + 0.2, T.z + Math.sin(a) * Math.min(0.4, T.hz * 0.6));
+      scene.add(sp);
+      foodOnTable.push({ sprite: sp, eater: q.eater });
+    });
+    if (c) say(c.id, '🛍️ 🏠', false);
+    for (const e of eaters) {
+      const ec = chars.get(e.id);
+      if (ec) goEat(ec, T); else bridge.onAte(e.id);
+    }
+  }
+  /** To the table: sit on a free chair next to it if there is one, or else stand by it. Then eat. */
+  function goEat(c, T) {
+    c.awake = true;
+    if (selected === c.id) select(null);
+    const chairs = [...items.values()].filter((r) => r.room === T.room && !r.wall && seatOf(r) && !seatOf(r).kind && Math.hypot(r.x - T.x, r.z - T.z) < T.hx + T.hz + 1.6);
+    // Already sitting at the table: just eat.
+    if (c.seat && chairs.some((ch) => ch.data.id === c.seat.id)) { c.seatT = Math.max(c.seatT, EAT_T + 3); beginEat(c); return; }
+    for (const ch of chairs) {
+      c.eatAfter = true;
+      if (goSit(c, ch, { x: T.x, z: T.z }, true)) { c.stayT = 40; return; }
+      c.eatAfter = false;
+    }
+    const spot = besideTable(c, T);
+    if (!spot || !walkTo(c, spot.x, spot.z, { type: 'eat' })) beginEat(c);
+  }
+  function beginEat(c) {
+    c.eatT = EAT_T;
+    c.stayT = Math.max(c.stayT || 0, EAT_T + 2);
+    const T = tableSpot();
+    if (!c.seat) c.holder.rotation.y = Math.atan2(T.x - c.holder.position.x, T.z - c.holder.position.z);
+    say(c.id, 'Yum yum! 😋', false);
+  }
+  function eatStep(c, dt) {
+    c.eatT -= dt;
+    // Bites: one hand up to the mouth and down again.
+    c.armR.rotation.x = -1.6 + Math.sin(t * 7) * 0.5;
+    if (c.eatT > 0) return;
+    c.eatT = 0;
+    for (let i = foodOnTable.length - 1; i >= 0; i--) {
+      if (foodOnTable[i].eater === c.id) { scene.remove(foodOnTable[i].sprite); foodOnTable.splice(i, 1); }
+    }
+    c.cheerT = 1.6;
+    bridge.onAte(c.id);
+  }
+
+  /** A friend the kid walked to the grocery store opens the shop; one that shopped alone goes home after a bit. */
+  let shopClock = 0;
+  function shopCheck(dt) {
+    for (const c of chars.values()) {
+      if (c.homeT > 0) {
+        c.homeT -= dt;
+        if (c.homeT <= 0 && !c.selfShop && !c.task) {
+          const to = randomSpotIn(c.room);
+          const way = planWay(c, to.x, to.z);
+          if (way) { c.path = way; c.goal = way.length ? way[way.length - 1].clone() : null; c.stayT = 0; }
+        }
+      }
+    }
+    shopClock -= dt;
+    if (shopClock > 0 || !GROCERY) return;
+    shopClock = 0.25;
+    for (const c of chars.values()) {
+      if (c.guest || c.town || c.selfShop) continue;
+      const d = Math.hypot(c.holder.position.x - GROCERY.x, c.holder.position.z - GROCERY.z);
+      if (d < 1.7 && !c.atShop && !(c.homeT > 0)) {
+        c.atShop = true;
+        c.path = [];
+        c.goal = null;
+        c.holder.rotation.y = Math.atan2(GROCERY.door.x - c.holder.position.x, GROCERY.door.z - c.holder.position.z);
+        bridge.onAtShop(c.id, false);
+      } else if (d > 3.5) c.atShop = false;
+    }
   }
 
   const zMat = new THREE.SpriteMaterial({ map: zTexture(), transparent: true, depthWrite: false });
@@ -1389,6 +1637,22 @@ function startHouse() {
       }
     },
     say,
+    sayEn,
+    /** The shopping comes home: see bringHome above. eaters is a JSON list. */
+    bringHome(id, eaters) { return bringHome(id, typeof eaters === 'string' ? JSON.parse(eaters) : eaters); },
+    /** Walk to the grocery store: the chosen friend (or your first one) with you, or friend id alone. */
+    goShop(id, self) {
+      const c = id ? chars.get(id) : chars.get(selected) || [...chars.values()].find((q) => q.main);
+      if (!c || c.guest || c.town) return false;
+      if (c.selfShop && !self) return false;
+      if (!goShop(c, !!self)) return false;
+      if (!self) {
+        follow = c.id;
+        overview = false;
+        goal.dist = Math.min(Math.max(goal.dist, 14), 18);
+      }
+      return true;
+    },
     focus(room) { focusOn(room); },
     /** The kid picked one of their friends in the panel: choose it and fly the camera to it. */
     pick(id) {
@@ -1405,6 +1669,7 @@ function startHouse() {
       const H = HOUSES[h];
       const c = chars.get(selected) || [...chars.values()].find((q) => q.main);
       if (!H || !c) return false;
+      if (c.hunger >= 2 || c.selfShop) { refuse(c); return false; }
       // The living room, or else any room of that house that is not the garden.
       const rooms = ROOMS.map((r, i) => i).filter((i) => ROOMS[i].house === h && !ROOMS[i].garden);
       const target = rooms.find((i) => ROOMS[i].kind === 2) ?? rooms[0];
