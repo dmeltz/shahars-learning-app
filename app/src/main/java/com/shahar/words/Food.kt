@@ -172,6 +172,18 @@ object Hunger {
 
     fun hungry(): List<Buddy> = ownedBuddies().filter { level(it.id) > 0 }
 
+    /** Friends the kid can buy food for: everyone whose next meal is not bought yet (hungry ones first). */
+    fun shoppers(): List<Buddy> =
+        if (Store.hungerOff) emptyList()
+        else ownedBuddies().filter { Store.food.containsKey(it.id) && !meal(it.id).bought }.sortedByDescending { level(it.id) }
+
+    /** The hunger meter: 1 just ate (or the food is on its way to the table) ... 0 hungry. */
+    fun fullness(id: String, now: Long = System.currentTimeMillis()): Float {
+        val m = Store.food[id] ?: return 1f
+        if (m.bought) return 1f
+        return (1f - awakeMs(m.fed, now).toFloat() / (FULL_HOURS * HOUR)).coerceIn(0f, 1f)
+    }
+
     /** Paid at the register for [id]'s whole order. False when there are not enough points. */
     fun pay(id: String): Boolean {
         val m = meal(id)

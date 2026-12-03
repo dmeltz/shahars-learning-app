@@ -61,6 +61,8 @@ object Grocery {
     /** Food on its way to the table, and since when (ms), in case it never gets eaten on screen. */
     private val delivering = mutableMapOf<String, Long>()
     private var lastTalk = 0L
+    /** Now (ms), updated every second while the house is open, so the hunger meters move. */
+    var clock by mutableStateOf(System.currentTimeMillis())
 
     private fun buddy(id: String): Buddy? = ownedBuddies().firstOrNull { it.id == id }
 
@@ -101,6 +103,7 @@ object Grocery {
 
     /** Called every second while the house screen is open. */
     fun second(elapsed: Int) {
+        clock = System.currentTimeMillis()
         // While shopping, nobody gets angrier.
         val changed = if (openFor == null) Hunger.tick(1) else emptyList()
         refresh()
@@ -160,10 +163,15 @@ object Grocery {
     /** Wrong answers at the register for this order (after 3, the way to work it out is shown). */
     var misses by mutableStateOf(0)
 
-    /** The friend whose order the cart is for: the chosen one if still hungry, else the shopper, else anyone hungry. */
+    /**
+     * The friend whose order the cart is for: the one the kid chose, else a hungry one (the shopper
+     * first), else the shopper itself (food for later: eating it starts its hunger clock again).
+     */
     fun customer(): Buddy? {
-        val hungry = Hunger.hungry()
-        return hungry.firstOrNull { it.id == cartFor } ?: hungry.firstOrNull { it.id == openFor } ?: hungry.firstOrNull()
+        val all = Hunger.shoppers()
+        val hungry = all.filter { (levels[it.id] ?: 0) > 0 }
+        return all.firstOrNull { it.id == cartFor } ?: hungry.firstOrNull { it.id == openFor } ?: hungry.firstOrNull()
+            ?: all.firstOrNull { it.id == openFor } ?: all.firstOrNull()
     }
 
     fun choose(id: String) {
@@ -301,12 +309,15 @@ fun GroceryDialog(shopperId: String, onClose: () -> Unit) {
     var line by remember { mutableStateOf<String?>(null) }
     var hebrew by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf("") }
-    val hungry = Hunger.hungry()
+    val hungry = Hunger.shoppers()
     val customer = Grocery.customer()
     val meal = customer?.let { Hunger.meal(it.id) }
     LaunchedEffect(shopperId) {
-        val first = if (hungry.isEmpty()) "Hello! Nobody is hungry now. Come back later!"
-        else "Welcome to the grocery store! Let's fill the cart."
+        val first = when {
+            hungry.isEmpty() -> "Hello! Nobody is hungry now. Come back later!"
+            Hunger.hungry().isEmpty() -> "Welcome! Nobody is hungry yet, but we can buy food for later."
+            else -> "Welcome to the grocery store! Let's fill the cart."
+        }
         line = first
         Speaker.speak(first)
     }
@@ -337,7 +348,11 @@ fun GroceryDialog(shopperId: String, onClose: () -> Unit) {
                 ) {
                     Image(painterResource(b.happy), contentDescription = b.he, modifier = Modifier.size(40.dp).clip(CircleShape))
                     Column(Modifier.weight(1f)) {
-                        Text(b.he + if (on) " 🛒" else "", fontSize = 13.sp, color = Purple)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(b.he + if (on) " 🛒" else "", fontSize = 13.sp, color = Purple)
+                            HungerBar(b.id, Modifier.size(width = 56.dp, height = 8.dp))
+                            if ((Grocery.levels[b.id] ?: 0) == 0) Text("not hungry yet", fontSize = 12.sp, color = Green)
+                        }
                         Text("🔊 $ask", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink)
                     }
                     if (on) Text(
@@ -459,5 +474,19 @@ private fun Keypad(onDigit: (String) -> Unit, onBack: () -> Unit, onOk: () -> Un
                 }
             }
         }
+    }
+}
+
+/** How full a friend is: green (just ate), orange, red (hungry). */
+@Composable
+fun HungerBar(id: String, modifier: Modifier) {
+    val f = Hunger.fullness(id, Grocery.clock)
+    val color = when {
+        f > 0.5f -> Green
+        f > 0.2f -> Orange
+        else -> Color(0xFFE53935)
+    }
+    Box(modifier.clip(RoundedCornerShape(50)).background(Color(0xFFE6E0F0))) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(maxOf(0.06f, f)).clip(RoundedCornerShape(50)).background(color))
     }
 }
