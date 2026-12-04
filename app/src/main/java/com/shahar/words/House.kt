@@ -158,12 +158,16 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             )
             ownedBuddies().forEach { b ->
-                Image(
-                    painterResource(b.happy), contentDescription = b.he,
-                    modifier = Modifier.size(46.dp).clip(CircleShape).background(Color.White)
-                        .border(2.dp, Purple, CircleShape)
-                        .clickable { HouseCam.pick(b.id) }.padding(3.dp),
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Image(
+                        painterResource(b.happy), contentDescription = b.he,
+                        modifier = Modifier.size(46.dp).clip(CircleShape).background(Color.White)
+                            .border(2.dp, Purple, CircleShape)
+                            .clickable { HouseCam.pick(b.id) }.padding(3.dp),
+                    )
+                    // Hunger meter: green = full, red = hungry.
+                    if (!Store.hungerOff) HungerBar(b.id, Modifier.size(width = 44.dp, height = 7.dp))
+                }
             }
         }
         val buddyRooms = remember {
