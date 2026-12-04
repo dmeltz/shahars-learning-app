@@ -104,21 +104,20 @@ object Grocery {
     /** Called every second while the house screen is open. */
     fun second(elapsed: Int) {
         clock = System.currentTimeMillis()
-        // While shopping, nobody gets angrier.
-        val changed = if (openFor == null) Hunger.tick(1) else emptyList()
+        // Play time: the shared hunger clock moves (not while shopping, and not while the food is on its way).
+        val changed = if (openFor == null) Hunger.tick(1) else null
         refresh()
-        // Saved whenever someone gets angrier, and now and then while someone is hungry (not every second: each save is uploaded).
-        if (changed.isNotEmpty() || (elapsed % 120 == 0 && levels.values.any { it > 0 })) Hunger.flush()
+        // Saved when the hunger changes and every 2 minutes (not every second: each save is uploaded).
+        if (changed != null || elapsed % 120 == 0) Hunger.flush()
         val now = System.currentTimeMillis()
         if (note != null && now - noteAt > 12_000) note = null
-        for ((b, lv) in changed) {
-            when (lv) {
-                2 -> speak(b, Hunger.angryLine(b))
-                3 -> goAlone(b)
-            }
+        val friends = ownedBuddies()
+        when (changed) {
+            1 -> friends.randomOrNull()?.let { speak(it, Hunger.askLine(it)) }
+            2 -> friends.randomOrNull()?.let { speak(it, Hunger.angryLine(it)) }
         }
-        // A friend that should be walking to the store alone (also after the screen was opened again).
-        ownedBuddies().filter { (levels[it.id] ?: 0) >= 3 && it.id !in alone && openFor != it.id }.forEach { goAlone(it) }
+        // Waited too long: one friend (your first) walks to the store alone and buys for everyone.
+        if (Hunger.level() >= 3 && alone.isEmpty() && openFor == null) (friends.firstOrNull { it.id == Store.starter } ?: friends.firstOrNull())?.let { goAlone(it) }
         // A walk that never got there (no way to the store): buy anyway.
         alone.entries.filter { now - it.value > 75_000 }.map { it.key }.forEach { arrived(it, true) }
         // Food that never got to the table on screen: eaten anyway.
@@ -148,7 +147,7 @@ object Grocery {
             refresh()
             speak(b, Hunger.boughtAloneLine(m, cost))
             tell(boughtAloneNews(b, m.want, cost))
-            bringHome(b.id, listOf(b.id))
+            bringHome(b.id, ownedBuddies().map { it.id })
         } else if (id !in alone) {
             openFor = id
         }
@@ -169,9 +168,7 @@ object Grocery {
      */
     fun customer(): Buddy? {
         val all = Hunger.shoppers()
-        val hungry = all.filter { (levels[it.id] ?: 0) > 0 }
-        return all.firstOrNull { it.id == cartFor } ?: hungry.firstOrNull { it.id == openFor } ?: hungry.firstOrNull()
-            ?: all.firstOrNull { it.id == openFor } ?: all.firstOrNull()
+        return all.firstOrNull { it.id == openFor } ?: all.firstOrNull()
     }
 
     fun choose(id: String) {
@@ -228,7 +225,7 @@ object Grocery {
             return line
         }
         if (!Hunger.pay(b.id)) return "NOPOINTS"
-        basket += b.id
+        basket += ownedBuddies().map { it.id }
         cart.clear()
         misses = 0
         cartFor = null
@@ -269,10 +266,10 @@ object Grocery {
 
     /** A friend finished eating at the table (from the 3D page). */
     fun ate(id: String) {
-        delivering.remove(id)
-        if (!Hunger.eaten(id)) return
+        val mine = delivering.remove(id) != null
+        val first = Hunger.eaten(id)
         refresh()
-        buddy(id)?.let { speak(it, Hunger.fullLine()) }
+        if (first || mine) buddy(id)?.let { speak(it, Hunger.fullLine()) }
     }
 
     fun stop() {
@@ -334,29 +331,30 @@ fun GroceryDialog(shopperId: String, onClose: () -> Unit) {
             if (hungry.isEmpty()) {
                 Text("😊 Nobody is hungry now.", fontSize = 17.sp, color = Purple, fontWeight = FontWeight.Bold)
             }
-            // Each hungry friend's order. Tap one to shop for it; tap again to hear it.
-            hungry.forEach { b ->
-                val m = Hunger.meal(b.id)
-                val ask = "I want ${foodList(m)}."
-                val on = b.id == customer?.id
+            // The order for the whole house (everyone eats together). Tap to hear it again.
+            if (meal != null) {
+                val ask = "We want ${foodList(meal)}."
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (on) Color(0xFFFFF4C2) else Color.White)
-                        .border(if (on) 2.dp else 0.dp, if (on) Orange else Color.Transparent, RoundedCornerShape(16.dp))
-                        .clickable { Grocery.choose(b.id); typed = ""; Speaker.speak(ask) }.padding(6.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFFFF4C2))
+                        .border(2.dp, Orange, RoundedCornerShape(16.dp))
+                        .clickable { Speaker.speak(ask) }.padding(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Image(painterResource(b.happy), contentDescription = b.he, modifier = Modifier.size(40.dp).clip(CircleShape))
+                    Row(horizontalArrangement = Arrangement.spacedBy((-12).dp)) {
+                        hungry.take(4).forEach { b ->
+                            Image(painterResource(b.happy), contentDescription = b.he, modifier = Modifier.size(36.dp).clip(CircleShape).background(Color.White))
+                        }
+                    }
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(b.he + if (on) " 🛒" else "", fontSize = 13.sp, color = Purple)
-                            HungerBar(b.id, Modifier.size(width = 56.dp, height = 8.dp))
-                            if ((Grocery.levels[b.id] ?: 0) == 0) Text("not hungry yet", fontSize = 12.sp, color = Green)
+                            HungerBar(customer?.id ?: "", Modifier.size(width = 56.dp, height = 8.dp))
+                            if (Hunger.level() == 0) Text("not hungry yet", fontSize = 12.sp, color = Green)
                         }
                         Text("🔊 $ask", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink)
                     }
-                    if (on) Text(
-                        m.want.joinToString("  ") { (foodOf(it)?.emoji ?: "") + " ${Grocery.cart[it] ?: 0}/${m.qtyOf(it)}" },
+                    Text(
+                        meal.want.joinToString("  ") { (foodOf(it)?.emoji ?: "") + " ${Grocery.cart[it] ?: 0}/${meal.qtyOf(it)}" },
                         fontSize = 15.sp, color = Ink,
                     )
                 }
