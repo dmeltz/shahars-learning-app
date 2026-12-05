@@ -588,8 +588,9 @@ fun RegisterDialog(onClose: () -> Unit) {
                             }
                         } else {
                             misses++
-                            line = Hunger.tryAgainLine()
-                            Speaker.speak(line.replace(Regex("[^\\p{ASCII}]"), "").trim())
+                            val again = Hunger.tryAgainLine()
+                            line = again
+                            Speaker.speak(again.replace(Regex("[^\\p{ASCII}]"), "").trim())
                         }
                     },
                     modifier = Modifier.weight(1f),
