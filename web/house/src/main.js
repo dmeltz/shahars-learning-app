@@ -584,6 +584,8 @@ function startHouse() {
     }
     const all = [];
     for (const it of list || []) for (let k = 0; k < Math.min(it.n || 1, 8); k++) all.push(it.e);
+    // Food in the cart that is not paid for yet: no way out of the store with it.
+    c.cartN = all.length;
     all.slice(0, 16).forEach((e, k) => {
       const sp = emojiSprite(e);
       sp.scale.setScalar(0.24);
@@ -1853,16 +1855,23 @@ function startHouse() {
         }
       }
     }
-    shopClock -= dt;
-    if (shopClock > 0 || !STORE) return;
-    shopClock = 0.25;
+    if (!STORE) return;
     for (const c of chars.values()) {
       if (c.guest || c.town) continue;
+      if (c.payT > 0) c.payT -= dt;
       // Into the store: take a cart (not when shopping alone, nor with the food bag). Out again: leave it.
       const here = inStore(c);
       if (here && !c.inShop) {
         c.inShop = true;
         if (!c.selfShop && !c.carrying) { setCart(c, true); bridge.onShop(c.id, 'in'); }
+      } else if (!here && c.inShop && c.cartN > 0 && c.cart && c.cart.visible && !c.carrying) {
+        // Out of the door with food that is not paid for: back in, and the cashier calls you to pay.
+        c.holder.position.set(STORE.door.x, 0, STORE.door.z + 0.7);
+        c.holder.rotation.y = 0;
+        c.path = [];
+        c.goal = null;
+        c.task = null;
+        if (!(c.payT > 0)) { c.payT = 4; c.shakeT = 0.6; bridge.onShop(c.id, 'unpaid'); }
       } else if (!here && c.inShop) {
         c.inShop = false;
         if (c.cart && c.cart.visible) { setCart(c, false); bridge.onShop(c.id, 'out'); }

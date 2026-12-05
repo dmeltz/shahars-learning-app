@@ -370,6 +370,8 @@ object Grocery {
                     else -> cashier("Your cart is not ready yet. You need ${missing()}.")
                 }
             }
+            // Tried to walk out with food that is not paid for.
+            what == "unpaid" -> cashier("Wait! You didn't pay! Please come to the register first. 🧾")
             what == "out" -> if (openFor == id) close()
         }
     }
