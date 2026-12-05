@@ -1,0 +1,211 @@
+package com.shahar.words
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.random.Random
+
+/** Shahar's science test prep (grade 5): rocks and soils, natural resources. */
+
+val SCIENCE_GRADIENT = listOf(Color(0xFF2EC27E), Color(0xFF3FA9F5))
+
+fun sciLevel(q: SciQ) = Store.levels[q.key] ?: 0
+
+/** A question she answered right twice in a row (and not wrong since) counts as known. */
+fun sciKnown(list: List<SciQ> = SCI_ALL) = list.count { sciLevel(it) >= 2 }
+
+/** The questions she knows least come first; a little chance mixes them so rounds differ. */
+fun pickSci(pool: List<SciQ>, n: Int): List<SciQ> =
+    pool.sortedBy { sciLevel(it) * 2 + Random.nextDouble() * 3 }.take(n).shuffled()
+
+fun sciChoice(q: SciQ): ChoiceQ {
+    val (opts, idx) = if (q.trueFalse) {
+        val o = listOf(YES, NO)
+        o to o.indexOf(q.right)
+    } else shuffleChoice(q.right, q.wrong)
+    val title = q.q.substringBefore("\n")
+    val body = if (q.q.contains("\n")) q.q.substringAfter("\n") else ""
+    return ChoiceQ(q.key, title, body, opts, idx, q.why, pts = Store.pts(20))
+}
+
+fun buildSciRound(topic: SciTopic?): List<ChoiceQ> =
+    pickSci(if (topic == null) SCI_ALL else sciQuestions(topic), 10).map { sciChoice(it) }
+
+@Composable
+fun ScienceScreen(onExit: () -> Unit, onHouse: () -> Unit) {
+    var area by rememberSaveable { mutableStateOf<String?>(null) }
+    BackHandler(enabled = area != null) { area = null }
+    when (val a = area) {
+        null -> ScienceMenu(onExit, onPick = { area = it })
+        "NOTES" -> ScienceNotes { area = null }
+        "MIX" -> ScienceRound(null, onExit = { area = null }, onHouse = onHouse)
+        else -> ScienceRound(SciTopic.valueOf(a), onExit = { area = null }, onHouse = onHouse)
+    }
+}
+
+@Composable
+fun ScienceMenu(onExit: () -> Unit, onPick: (String) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        TopBar("🔬 מדעים", onExit)
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                .background(Brush.horizontalGradient(SCIENCE_GRADIENT)).padding(18.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("🔬 המבחן במדעים · 14.12", fontSize = 20.sp, color = Color.White)
+                Text(Store.scienceText(), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
+            }
+        }
+        BoniSays(Store.g("סלעים, קרקעות ומשאבי טבע. כל יום סיבוב אחד ואת מוכנה! 💪", "סלעים, קרקעות ומשאבי טבע. כל יום סיבוב אחד ואתה מוכן! 💪"),
+            BoniMood.HAPPY, size = 64.dp, fontSize = 17)
+        Column(Modifier.fillMaxWidth()) {
+            val known = sciKnown()
+            Text(Store.g("את כבר יודעת", "אתה כבר יודע") + " $known מתוך ${SCI_ALL.size} שאלות", fontSize = 15.sp, color = Ink)
+            Spacer(Modifier.height(4.dp))
+            LinearProgressIndicator(
+                progress = { known.toFloat() / SCI_ALL.size },
+                modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)),
+                color = Green, trackColor = Color.White,
+            )
+        }
+        val colors = listOf(Orange, Green, Blue, Pink)
+        SciTopic.entries.forEachIndexed { i, t ->
+            val list = sciQuestions(t)
+            BigButton("${t.emoji} ${t.title}  (${sciKnown(list)}/${list.size})", colors[i]) { onPick(t.name) }
+        }
+        BigButton("🎲 תרגול משולב (כל הנושאים)", Purple) { onPick("MIX") }
+        BigButton("📒 סיכום החומר", Color(0xFF9A8FB0)) { onPick("NOTES") }
+    }
+}
+
+@Composable
+fun ScienceRound(topic: SciTopic?, onExit: () -> Unit, onHouse: () -> Unit) {
+    var round by remember { mutableStateOf(buildSciRound(topic)) }
+    var index by remember { mutableIntStateOf(0) }
+    var correct by remember { mutableIntStateOf(0) }
+    var earned by remember { mutableIntStateOf(0) }
+    var bonus by remember { mutableIntStateOf(0) }
+    val area = "science-" + (topic?.name?.lowercase() ?: "mix")
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        TopBar(if (topic == null) "🎲 מדעים משולב" else "${topic.emoji} ${topic.title}", onExit)
+        if (index < round.size) {
+            LinearProgressIndicator(
+                progress = { index.toFloat() / round.size },
+                modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)),
+                color = Green, trackColor = Color.White,
+            )
+            Text(
+                "שאלה ${index + 1} מתוך ${round.size}   ·   הרווחת ⭐ $earned",
+                fontSize = 15.sp, color = Ink, modifier = Modifier.padding(vertical = 8.dp),
+            )
+            val q = round[index]
+            Stats.shown(area, "$index: ${q.title} ${q.body}")
+            key(index, round) {
+                val buddy = remember { randomBuddy() }
+                CompositionLocalProvider(LocalBuddy provides buddy) {
+                    SciChoiceView(q) { ok, pts ->
+                        Store.recordPrep(q.key, ok, pts)
+                        if (ok) correct++
+                        earned += pts
+                        if (index + 1 == round.size) bonus = Store.finishSession()
+                        index++
+                    }
+                }
+            }
+        } else {
+            Summary(correct, round.size, earned, bonus,
+                again = {
+                    round = buildSciRound(topic)
+                    index = 0
+                    correct = 0
+                    earned = 0
+                    bonus = 0
+                },
+                onHouse = onHouse,
+                onExit = onExit,
+            )
+        }
+    }
+}
+
+/** A science question: pick, check, then the explanation (always, so she learns the why). */
+@Composable
+fun SciChoiceView(q: ChoiceQ, onDone: (Boolean, Int) -> Unit) {
+    var chosen by remember(q) { mutableIntStateOf(-1) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Prompt(q.title)
+        if (q.body.isNotEmpty()) BodyCard(q)
+        OptionGrid(q.options, q.answer, chosen, false) { chosen = it; Stats.picked(q.options[it]) }
+        if (chosen >= 0) {
+            val ok = chosen == q.answer
+            val miss = Store.miss(10)
+            val praise = remember { listOf("מעולה!", "כל הכבוד!", Store.g("אלופה!", "אלוף!"), "יש!", "מדהים!", "בדיוק!").random() }
+            BoniSays(
+                if (ok) "$praise +${q.pts} ⭐" else "לא נורא! (−$miss ⭐) הנה ההסבר:",
+                if (ok) BoniMood.CHEER else BoniMood.HAPPY,
+                if (ok) Color(0xFF1F8A57) else Color(0xFFB85C00),
+                size = 60.dp, fontSize = 18,
+            )
+            if (!ok) Text("התשובה הנכונה: ${q.options[q.answer]}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1F8A57))
+            ExplainBox(q.explain)
+            BigButton("הבא", Purple) { onDone(ok, if (ok) q.pts else -miss) }
+        }
+    }
+}
+
+@Composable
+fun ScienceNotes(onBack: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        TopBar("📒 סיכום החומר", onBack)
+        SciTopic.entries.forEach { t ->
+            Text("${t.emoji} ${t.title}", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Purple)
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SCI_NOTES[t].orEmpty().forEach { line ->
+                    Text("• " + isolateMath(line), fontSize = 17.sp, color = Ink, lineHeight = 26.sp)
+                }
+            }
+        }
+    }
+}

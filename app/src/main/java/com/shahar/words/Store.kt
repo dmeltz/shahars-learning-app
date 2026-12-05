@@ -127,6 +127,8 @@ const val NO_EXAM = Long.MIN_VALUE
 private val SHAHAR_EXAM = LocalDate.of(2026, 11, 24).toEpochDay()
 /** Tomer's gifted-screening test (stage A). */
 val TOMER_GIFTED_EXAM: Long = LocalDate.of(2026, 11, 30).toEpochDay()
+/** Shahar's grade-5 science test (Science.kt). */
+val SHAHAR_SCIENCE_EXAM: Long = LocalDate.of(2026, 12, 14).toEpochDay()
 
 object Store {
     private lateinit var prefs: SharedPreferences
@@ -336,7 +338,29 @@ object Store {
 
     fun practicedToday(): Boolean = lastPracticeDay == today()
 
+    /** Science practice is Shahar's (grade 5). */
+    val hasScience: Boolean get() = !isTomer
+
+    fun scienceDays(): Long = SHAHAR_SCIENCE_EXAM - today()
+
+    /** The science test is still ahead (or today). */
+    val scienceSoon: Boolean get() = hasScience && scienceDays() >= 0
+
+    /** The English countdown is over (or there is none), so the science test leads the countdowns. */
+    val scienceLeads: Boolean get() = scienceSoon && (!hasExam || daysUntilExam() < 0)
+
+    fun scienceText(): String {
+        val d = scienceDays()
+        return when {
+            d < 0 -> g("המבחן במדעים מאחורייך! 🎉", "המבחן במדעים מאחוריך! 🎉")
+            d == 0L -> "המבחן במדעים היום! בהצלחה 🍀"
+            d == 1L -> "המבחן במדעים מחר! 💪"
+            else -> "עוד $d ימים למבחן במדעים"
+        }
+    }
+
     fun daysText(): String {
+        if (scienceLeads) return scienceText()
         if (!hasExam) return g("בואי נלמד אנגלית! 🚀", "בוא נלמד אנגלית! 🚀")
         val d = daysUntilExam()
         return when {
