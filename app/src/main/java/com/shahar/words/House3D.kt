@@ -288,6 +288,8 @@ class HouseBridge(
             val b = ALL_BUDDIES.firstOrNull { it.id == id.removePrefix("o:").removePrefix("t:") } ?: return@post
             // A hungry friend of yours talks about food (in English).
             // The friend carrying the food home only wants to get there and eat.
+            // Your shopper in the store: what is still missing.
+            if (!guest && Grocery.remind(b)) return@post
             if (!guest && id == Grocery.carrier) { Grocery.speak(b, Hunger.carryLine()); return@post }
             if (!guest && !id.startsWith("t:") && (Grocery.levels[id] ?: 0) > 0) { Grocery.talk(b); return@post }
             val lines = if (id.startsWith("t:")) townLines()

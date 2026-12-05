@@ -242,7 +242,6 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit, onWork: (Screen) -> Unit
                     },
                 )
             }
-            Grocery.openFor?.let { id -> GroceryPanel(id, Modifier.align(Alignment.TopCenter).padding(6.dp)) }
         }
         val elsewhere = ownedBuddies().filter { it.id != Store.starter && (outside[it.id] == true || roomOf(it) != Store.room) }
         val hungryNow = ownedBuddies().filter { (Grocery.levels[it.id] ?: 0) > 0 }
