@@ -45,7 +45,7 @@ private const val HOUSE_PAGE = "file:///android_asset/house/index.html"
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun House3D(modifier: Modifier, buddyRooms: Map<String, Int>) {
+fun House3D(modifier: Modifier, buddyRooms: Map<String, Int>, onBuddyRoom: (String, Int) -> Unit = { _, _ -> }) {
     var ready by remember { mutableStateOf(false) }
     var web by remember { mutableStateOf<WebView?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -89,6 +89,7 @@ fun House3D(modifier: Modifier, buddyRooms: Map<String, Int>) {
                             view.evaluateJavascript("window.house && house.say(${JSONObject.quote(id)}, ${JSONObject.quote(line)})", null)
                         },
                         world = worldJson(),
+                        onBuddyRoom = onBuddyRoom,
                     ),
                     "Android",
                 )
@@ -195,7 +196,14 @@ class HouseBridge(
     private val say: (String, String) -> Unit,
     /** Who lives on the street (worked out when the page was made). */
     private val world: String = "",
+    /** A friend stands in another room than the app thought (the kid walked it there); -1 = out of the house. */
+    private val onBuddyRoom: (String, Int) -> Unit = { _, _ -> },
 ) {
+    @JavascriptInterface
+    fun onBuddyRoom(id: String, room: Int) {
+        main.post { onBuddyRoom.invoke(id, room) }
+    }
+
     @JavascriptInterface
     fun world(): String = world
 
@@ -253,6 +261,8 @@ class HouseBridge(
             val guest = id.startsWith("o:")
             val b = ALL_BUDDIES.firstOrNull { it.id == id.removePrefix("o:").removePrefix("t:") } ?: return@post
             // A hungry friend of yours talks about food (in English).
+            // The friend carrying the food home only wants to get there and eat.
+            if (!guest && id == Grocery.carrier) { Grocery.speak(b, Hunger.carryLine()); return@post }
             if (!guest && !id.startsWith("t:") && (Grocery.levels[id] ?: 0) > 0) { Grocery.talk(b); return@post }
             val lines = if (id.startsWith("t:")) townLines()
                 else Neighbors.house?.takeIf { guest }?.let { visitLines(it) } ?: boniLines()
