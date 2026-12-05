@@ -73,7 +73,7 @@ val Red = Color(0xFFFF5A5F)
 val Bg = Color(0xFFFFF4FA)
 val Ink = Color(0xFF3A2A4D)
 
-enum class Screen { Home, Practice, House, Shop, Words, Settings, Who, Pick, Phonics, Prep, Parent }
+enum class Screen { Home, Practice, House, Shop, Words, Settings, Who, Pick, Phonics, Prep, Parent, Science }
 
 class MainActivity : ComponentActivity() {
     private var startPractice by mutableStateOf(false)
@@ -132,7 +132,7 @@ fun App(startPractice: Boolean, onStarted: () -> Unit) {
     var screen by rememberSaveable { mutableStateOf(if (Store.profile == null) Screen.Who else if (Store.needsStarter) Screen.Pick else Screen.Home) }
     LaunchedEffect(startPractice) {
         if (startPractice && Store.profile != null && !Store.needsStarter) {
-            screen = if (Store.prepFirst) Screen.Prep else Screen.Practice
+            screen = if (Store.prepFirst) Screen.Prep else if (Store.scienceLeads) Screen.Science else Screen.Practice
             onStarted()
         }
     }
@@ -172,6 +172,7 @@ fun App(startPractice: Boolean, onStarted: () -> Unit) {
             Screen.Pick -> PickStarterScreen { screen = Screen.Home }
             Screen.Phonics -> PhonicsScreen(onExit = { screen = Screen.Home }, onHouse = { screen = Screen.House })
             Screen.Prep -> PrepScreen(onExit = { screen = Screen.Home }, onHouse = { screen = Screen.House })
+            Screen.Science -> ScienceScreen(onExit = { screen = Screen.Home }, onHouse = { screen = Screen.House })
         }
         if (Store.profile != null) ReportButton(Modifier.align(Alignment.BottomEnd).padding(10.dp))
     }
@@ -253,12 +254,19 @@ fun HomeScreen(go: (Screen) -> Unit) {
         ) {
             Text(Store.daysText(), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
         }
+        // Both tests ahead: the English one is in the big card, the science one gets its own line.
+        if (Store.scienceSoon && !Store.scienceLeads) {
+            Text("🔬 " + Store.scienceText(), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1F8A57), textAlign = TextAlign.Center)
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatBox("⭐ ${Store.points}", "נקודות", Orange, Modifier.weight(1f))
             StatBox("🔥 ${Store.streak}", "ימים ברצף", Red, Modifier.weight(1f))
         }
         if (Store.isTomer) {
             BigButton("🧠 הכנה למבחן המחוננים", Color(0xFF3F7CF5)) { go(Screen.Prep) }
+        }
+        if (Store.hasScience) {
+            BigButton("🔬 מדעים: הכנה למבחן", Color(0xFF1FA67A)) { go(Screen.Science) }
         }
         if (Store.prepFirst) {
             Text("האנגלית בהפסקה. עכשיו מתאמנים למבחן! 🧠", fontSize = 15.sp, color = Ink, textAlign = TextAlign.Center)

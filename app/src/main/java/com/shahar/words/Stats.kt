@@ -123,7 +123,7 @@ object Stats {
     private val segs = mutableListOf<Pair<String, JSONObject>>()
 
     fun kindOf(screen: String) = when (screen) {
-        "Practice", "Phonics", "Prep" -> "learn"
+        "Practice", "Phonics", "Prep", "Science" -> "learn"
         "House" -> "house"
         "Shop" -> "shop"
         else -> "other"
