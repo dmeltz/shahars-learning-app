@@ -73,7 +73,7 @@ private val Floor = Color(0xFFE8B98A)
 private val FloorLine = Color(0xFFD29E6C)
 
 @Composable
-fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
+fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit, onWork: (Screen) -> Unit = {}) {
     var picking by remember { mutableStateOf(false) }
     if (!Store.layoutChosen || picking) {
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -89,10 +89,15 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
         Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        TopBar("הבית שלי", onBack)
+        TopBar("הבית שלי") { Office.backAtDesk = false; onBack() }
         // Friends get hungry; the grocery store opens when you walk a friend to it.
         HungerClock()
         Grocery.openFor?.let { id -> GroceryDialog(id) { Grocery.close() } }
+        // Work at the office: the computer window, pay day with the boss, and off to practice.
+        if (Office.computerFor != null) ComputerDialog { Office.computerFor = null }
+        if (Office.paydayFor != null) PaydayDialog { Office.closePayday() }
+        LaunchedEffect(Office.go) { Office.go?.let { Office.go = null; onWork(it) } }
+        LaunchedEffect(Unit) { if (Office.walkOnOpen) { Office.walkOnOpen = false; HouseCam.goWork() } }
         // The other kid's house on the street: read from the cloud each time you come in.
         val me = Store.profile ?: SHAHAR
         LaunchedEffect(me) { Neighbors.load(otherKid(me)) }
@@ -146,6 +151,17 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
+            Text(
+                "💼 לעבודה",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF5B6B8C))
+                    .clickable { HouseCam.goWork() }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            )
             Text(
                 "🛒 מכולת",
                 fontSize = 15.sp,

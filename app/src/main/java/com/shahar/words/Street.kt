@@ -99,7 +99,7 @@ fun townLines(): List<String> = listOf(
     "שלום ${Store.name}! איזה יום יפה 🌞",
     "ראית את האגם בגינה הציבורית? 🦆",
     "בקרוב יפתחו כאן חנויות חדשות 🛍️",
-    "שמעתי שבבית הספר לאנגלית מרוויחים נקודות ⭐",
+    "בבניין המשרדים עובדים ומקבלים משכורת 💼",
     "זהירות בכביש! מסתכלים לשני הצדדים 🚗",
     "good morning! 👋",
 )
@@ -144,5 +144,5 @@ fun worldJson(): String {
     Neighbors.house?.let { houses.put(JSONObject().put("layout", it.layout).put("name", "הבית של ${it.name}")) }
     val lots = JSONArray()
     FUTURE_LOTS.forEach { lots.put(JSONObject().put("title", it.title).put("sub", "בקרוב 🚧").put("color", it.color)) }
-    return JSONObject().put("houses", houses).put("lots", lots).toString()
+    return JSONObject().put("houses", houses).put("lots", lots).put("office", "💼 המשרד של ${kidName(me)}").toString()
 }

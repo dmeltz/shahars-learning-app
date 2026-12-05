@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { boxesGroup, boxesBounds, hashStr, rng } from './voxel.js';
 import { ITEM_MODELS, ITEM_META, SEATS } from './items.js';
 import { makeCharacter, pose, CHAR_IDS } from './chars.js';
-import { ROOMS, HOUSE, HOME, HOUSES, STREET, TOWN, houseOf, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES, doorSpot } from './world.js';
+import { ROOMS, HOUSE, HOME, HOUSES, STREET, TOWN, OFFICE, houseOf, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES, doorSpot } from './world.js';
 import { makeBlocker, findPath, BODY } from './nav.js';
 import { createTraffic } from './town.js';
 
@@ -20,6 +20,11 @@ const fake = {
   onAtShop(id, self) { console.log('at shop', id, self); },
   onAte(id) { console.log('ate', id); },
   onHungryNo(id) { house.sayEn(id, id, "No! I'm hungry! Take me to the grocery store! 😤"); },
+  onWork(id, what) {
+    console.log('work', id, what);
+    if (what === 'boss') setTimeout(() => house.bossSays('בוקר טוב! היום מתכוננים למבחן במדעים 🔬 לך למשרד שלך', 'desk', id), 300);
+    if (what === 'boss-out') setTimeout(() => house.bossSays('להתראות! 👋', '', id), 300);
+  },
 };
 // Every call to the app is wrapped, so a problem there can never stop the house from drawing.
 const bridge = {};
@@ -191,6 +196,8 @@ function startHouse() {
   const traffic = createTraffic(scene);
   // The grocery store in the town: the spot on the road in front of its door.
   const GROCERY = STREET >= 0 ? doorSpot(TOWN.grocery) : null;
+  // The office building (work = practice): its rooms, the boss, the kid's own desk.
+  const OFF = STREET >= 0 && TOWN.office ? TOWN.office : null;
   // Zoomed all the way out you see the whole town.
   const MAX_DIST = Math.max(34, Math.max(HOUSE.x1 - HOUSE.x0, HOUSE.z1 - HOUSE.z0) * 1.05);
   let overview = false;
@@ -396,14 +403,19 @@ function startHouse() {
         holder.userData = { kind: 'char', id: b.id };
         ch.root.traverse((m) => { m.userData.charId = b.id; });
         charParent.add(holder);
-        const start = b.main ? roomCenter(b.room).add(new THREE.Vector3(0.6, 0, 1.2)) : randomSpotIn(b.room, rng(hashStr(b.id)));
+        const start = b.spot ? new THREE.Vector3(b.spot.x, 0, b.spot.z) : b.main ? roomCenter(b.room).add(new THREE.Vector3(0.6, 0, 1.2)) : randomSpotIn(b.room, rng(hashStr(b.id)));
         holder.position.copy(start);
-        holder.rotation.y = 0.3;
+        holder.rotation.y = b.yaw != null ? b.yaw : 0.3;
         c = { id: b.id, ...ch, holder, room: b.room, path: [], idle: 1 + Math.random() * 3, talk: null, talkT: 0, awake: false, cheerT: 0, phase: Math.random() * 10 };
         chars.set(b.id, c);
         // A friend that starts on top of something steps aside.
-        const free = freeSpotNear(c, start.x, start.z);
+        const free = b.spot ? null : freeSpotNear(c, start.x, start.z);
         if (free) holder.position.set(free.x, 0, free.z);
+        // People of the office: the boss stays at the reception desk, the others sit at their computers.
+        if (b.still) c.stayT = Infinity;
+        if (b.chair) { c.worker = true; c.stayT = Infinity; seatNow(c, b.chair); }
+        // Back from practice at the office computer: still sitting at the desk.
+        if (b.desk && OFF && seatNow(c, OFF.chair)) { c.atDesk = true; c.fromDesk = true; focusOn(OFF.mine, true); }
       }
       c.main = b.main;
       c.index = i;
@@ -542,6 +554,86 @@ function startHouse() {
     return true;
   }
 
+  // ---------- Work: the office building ----------
+  /** Sit a friend straight down on a chair (no walking): office people, and you back at your desk. */
+  function seatNow(c, chairId) {
+    const rec = items.get(chairId);
+    if (!rec || !seatOf(rec)) return false;
+    c.seat = { id: chairId, i: 0, kind: 'sit' };
+    c.seatT = Infinity;
+    c.path = [];
+    c.goal = null;
+    placeSeated(c, rec);
+    return true;
+  }
+  const inOffice = (c) => OFF && houseOf(roomAt(c.holder.position.x, c.holder.position.z)) === OFFICE;
+  /** Walk to work: into the office building, to the boss at the reception desk. */
+  function goWork(c) {
+    if (!OFF) return false;
+    if (c.hunger >= 2 || c.selfShop) { refuse(c); return false; }
+    c.awake = true;
+    // Already at the desk: the computer opens again.
+    if (c.atDesk && c.seat && c.seat.id === OFF.chair) { bridge.onWork(c.id, 'desk'); return true; }
+    // Already inside, past the boss: straight to the desk.
+    if (inOffice(c) && roomAt(c.holder.position.x, c.holder.position.z) !== OFF.lobby && c.assigned) return goDesk(c);
+    if (!walkTo(c, OFF.meet.x, OFF.meet.z, { type: 'boss' })) { ohOh(c); return false; }
+    c.stayT = 90;
+    showMarker(OFF.meet);
+    return true;
+  }
+  /** At the boss: the app decides what she says (a job for today, or the pay on the way out). */
+  function atBoss(c, out) {
+    if (c.bossT > 0) return;
+    c.bossT = 5;
+    const boss = chars.get(OFF.boss.id);
+    if (!out) {
+      c.path = [];
+      c.goal = null;
+      c.task = null;
+      if (boss) c.holder.rotation.y = Math.atan2(boss.holder.position.x - c.holder.position.x, boss.holder.position.z - c.holder.position.z);
+    }
+    if (boss) boss.holder.rotation.y = Math.atan2(c.holder.position.x - boss.holder.position.x, c.holder.position.z - boss.holder.position.z);
+    bridge.onWork(c.id, out ? 'boss-out' : 'boss');
+  }
+  /** To your own office: sit down at your computer (the app then opens the practice window). */
+  function goDesk(c) {
+    const rec = OFF && items.get(OFF.chair);
+    if (!rec) return false;
+    c.awake = true;
+    c.stayT = 90;
+    if (selected !== c.id) follow = c.id;
+    return goSit(c, rec, null, false);
+  }
+  /** Watches your friends in the office: meeting the boss in the lobby, sitting down in your own office. */
+  let officeClock = 0;
+  function officeCheck(dt) {
+    if (!OFF) return;
+    for (const c of chars.values()) {
+      if (c.bossT > 0) c.bossT -= dt;
+      if (c.deskT > 0) { c.deskT -= dt; if (c.deskT <= 0) goDesk(c); }
+    }
+    officeClock -= dt;
+    if (officeClock > 0) return;
+    officeClock = 0.25;
+    const held = stick.id != null && Math.hypot(stick.x, stick.y) >= 0.15;
+    for (const c of chars.values()) {
+      if (c.guest || c.town) continue;
+      const r = roomAt(c.holder.position.x, c.holder.position.z);
+      // Into the lobby: the boss is there. On the way in she gives a job, on the way out she pays.
+      if (r === OFF.lobby) {
+        if (!c.inLobby && !(c.task && c.task.type === 'boss')) atBoss(c, !!c.fromDesk);
+        if (!c.inLobby) c.fromDesk = false;
+        c.inLobby = true;
+      } else c.inLobby = false;
+      // Into your own office: to the chair and sit down (not while the kid steers with the joystick).
+      if (r === OFF.mine) {
+        if (!c.inMine && !c.seat && !c.task && !(selected === c.id && held)) { c.inMine = true; goDesk(c); }
+      } else c.inMine = false;
+      // Got up from the desk.
+      if (c.atDesk && !(c.seat && c.seat.id === OFF.chair)) { c.atDesk = false; bridge.onWork(c.id, 'left'); }
+    }
+  }
+
   // ---------- Using things: sit on a sofa, chair or toilet, lie in bed, kick a ball ----------
   const SIT_LINES = {
     sit: ['איזה נוח! 😌', 'אחלה מקום לשבת 🛋️', 'מנוחה קטנה 😊'],
@@ -620,6 +712,15 @@ function startHouse() {
     c.goal = null;
     placeSeated(c, rec);
     if (c.eatAfter) { c.eatAfter = false; c.seatT = Math.max(c.seatT, EAT_T + 3); beginEat(c); return; }
+    if (OFF && rec.data.id === OFF.chair) {
+      // At your own computer: to work!
+      c.atDesk = true;
+      c.fromDesk = true;
+      c.seatT = Infinity;
+      say(c.id, '💻 לעבודה!', false);
+      bridge.onWork(c.id, 'desk');
+      return;
+    }
     say(c.id, pick(SIT_LINES[sp.kind]), false);
   }
   function placeSeated(c, rec) {
@@ -683,6 +784,7 @@ function startHouse() {
       return;
     }
     if (task.type === 'deliver') { deliver(c, task.eaters); return; }
+    if (task.type === 'boss') { atBoss(c, false); return; }
     if (task.type === 'eat') { beginEat(c); return; }
     const rec = items.get(task.id);
     if (!rec) { if (c.eatAfter) { c.eatAfter = false; beginEat(c); } return; }
@@ -1272,6 +1374,8 @@ function startHouse() {
     const ctl = chars.get(selected) || [...chars.values()].find((c) => c.main);
     const inside = ctl ? houseOf(roomAt(ctl.holder.position.x, ctl.holder.position.z)) : 0;
     updateWalls(world, camera.position, cam.target, dt, wallsUp, inside);
+    // The office's big sign stands on its roof: away while the roof is open.
+    if (OFF && OFF.sign) OFF.sign.visible = inside !== OFFICE;
     const people = [];
     for (const c of chars.values()) people.push({ x: c.holder.position.x, z: c.holder.position.z });
     traffic.update(dt, people);
@@ -1400,6 +1504,11 @@ function startHouse() {
           c.legL.rotation.x = c.legR.rotation.x = -1.45;
           c.armL.rotation.x = c.armR.rotation.x = -0.35;
           if (cheer) { c.armL.rotation.z = 2.5; c.armR.rotation.z = -2.5; }
+          else if (c.worker || c.atDesk) {
+            // Typing on the keyboard.
+            c.armL.rotation.x = -1.15 + Math.sin(t * 13 + c.phase) * 0.12;
+            c.armR.rotation.x = -1.15 + Math.sin(t * 11 + c.phase + 1) * 0.12;
+          }
         }
       }
       if (c.kick) kickStep(c, dt);
@@ -1426,6 +1535,7 @@ function startHouse() {
     }
     for (const rec of [...rolling]) ballStep(rec, dt);
     shopCheck(dt);
+    officeCheck(dt);
     if (markT > 0) {
       markT -= dt;
       markMat.opacity = Math.min(1, markT * 1.5);
@@ -1654,6 +1764,47 @@ function startHouse() {
       return true;
     },
     focus(room) { focusOn(room); },
+    /** Go to work: the chosen friend (or your first one) walks to the office, the camera follows. */
+    goWork(id) {
+      const c = id ? chars.get(id) : chars.get(selected) || [...chars.values()].find((q) => q.main);
+      if (!c || c.guest || c.town) return false;
+      if (!goWork(c)) return false;
+      follow = c.id;
+      overview = false;
+      goal.dist = Math.min(Math.max(goal.dist, 14), 18);
+      return true;
+    },
+    /**
+     * The boss talks to friend id. then: "desk" = it goes to its office and sits down at the computer;
+     * "wait" = it stops and waits there (pay day); anything else = it goes on its way.
+     */
+    bossSays(text, then, id) {
+      if (!OFF) return;
+      say(OFF.boss.id, text, false);
+      const b = chars.get(OFF.boss.id);
+      if (b) b.talkT = Math.max(5, Math.min(9, text.length * 0.09));
+      const c = chars.get(id);
+      if (!c) return;
+      if (then === 'desk') { c.assigned = true; c.deskT = 2.6; c.path = []; c.goal = null; }
+      if (then === 'wait') {
+        c.resume = c.goal ? c.goal.clone() : null;
+        c.path = [];
+        c.goal = null;
+        c.task = null;
+        if (b) c.holder.rotation.y = Math.atan2(b.holder.position.x - c.holder.position.x, b.holder.position.z - c.holder.position.z);
+      }
+    },
+    /** After pay day: the friend goes on to where it was walking. */
+    resume(id) {
+      const c = chars.get(id);
+      if (!c || !c.resume) return;
+      const to = c.resume;
+      c.resume = null;
+      const way = planWay(c, to.x, to.z);
+      if (way) { c.path = way; c.goal = way.length ? way[way.length - 1].clone() : null; c.stayT = 25; }
+    },
+    /** The boss cheers (paid!). */
+    bossCheer(text) { if (OFF) say(OFF.boss.id, text, true); },
     /** The kid picked one of their friends in the panel: choose it and fly the camera to it. */
     pick(id) {
       const c = chars.get(id);
@@ -1707,6 +1858,11 @@ function startHouse() {
     id: 't:' + m, model: m, main: false, locked: true, town: true,
     room: k % 3 === 0 && TOWN.park >= 0 ? TOWN.park : TOWN.roads[(k * 3) % TOWN.roads.length],
   })) : [];
+  // People of the office: the boss at the reception desk, and four people at their computers.
+  const OFFICE_FOLK = OFF ? [
+    { id: OFF.boss.id, model: OFF.boss.model, main: false, locked: true, town: true, room: OFF.lobby, spot: OFF.boss, yaw: OFF.boss.yaw, still: true },
+    ...OFF.workers.map((w) => ({ id: w.id, model: w.model, main: false, locked: true, town: true, room: OFF.lobby, chair: w.chair, spot: OFF.boss })),
+  ] : [];
   /** Where a town person may walk next: this street, a street or park next to it. */
   function nextTownRoom(here) {
     const opts = [here];
@@ -1745,15 +1901,15 @@ function startHouse() {
         focusOn(s.room, lastRoom < 0);
         lastRoom = s.room;
       }
-      syncItems(inWorld(s.items || []));
-      syncChars(inWorld(s.buddies || []).concat(TOWN_FOLK));
+      syncItems(inWorld(s.items || []).concat(OFF ? OFF.items : []));
+      syncChars(inWorld(s.buddies || []).concat(TOWN_FOLK, OFFICE_FOLK));
     }
   }
   window.house = house;
 
   if (!window.Android) {
     // Plain browser: a demo house, so the scene can be checked without the phone.
-    const all = Object.keys(ITEM_MODELS);
+    const all = Object.keys(ITEM_MODELS).filter((id) => !['desk', 'pc', 'ochair', 'reception', 'shelf', 'cooler'].includes(id)); // office furniture is not the kid's
     const roomOf = { bed: 0, teddy: 0, lamp: 0, picture: 0, clock: 0, books: 0, guitar: 0, game: 0, unicorn: 0, chair: 1, plates: 1, pizza: 1, cake: 1, teapot: 1, watermelon: 1, candy: 1, cupcake: 1, candle: 1, sofa: 2, tv: 2, piano: 2, plant: 2, rainbow: 2, puzzle: 2, cat: 2, dog: 2, bathtub: 3, toilet: 3, bedrug: 0, nightstand: 0, table: 1, livrug: 2, coffee: 2, sink: 3, mirror: 3, soap: 3, duck: 3, toothbrush: 3, lotion: 3, sponge: 3 };
     const R = rng(5);
     demoState = {
@@ -1771,6 +1927,11 @@ function startHouse() {
     }
     house.setState(demoState);
     window.__debug = {
+      office: () => OFF && { lobby: OFF.lobby, meet: OFF.meet, rooms: OFF.rooms.map((i) => ROOMS[i]), doors: DOORS.filter((d) => OFF.rooms.includes(d.a) || OFF.rooms.includes(d.b)), tries: [[OFF.meet.x, OFF.meet.z], [OFF.cx, OFF.z0 + 1], [OFF.cx, OFF.z0 - 1], [OFF.cx, OFF.z0 + 7.5], [OFF.cx, OFF.z0 + 12]].map(([x, z]) => ({ x, z, room: roomAt(x, z), blocked: blockerFor(null).blocked(x, z), bs: blockerFor(null).blockedStatic(x, z) })) },
+      gates: () => DOORS.filter((d) => d.gate),
+      roofs: () => world.roofs.map((r) => [r.house, r.k, r.group.visible]),
+      probe: (x, z) => { const b = blockerFor(null); return [roomAt(x, z), b.blockedStatic(x, z), b.blocked(x, z)]; },
+      walk: (x, z) => { const c = chars.get("boni"); return !!planWay(c, x, z); },
       project(id) {
         const rec = items.get(id);
         const c = chars.get(id);

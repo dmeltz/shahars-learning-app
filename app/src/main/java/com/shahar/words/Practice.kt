@@ -380,12 +380,17 @@ fun Summary(
             fontSize = 18.sp, color = Purple, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         Text("סיימת סיבוב!", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Ink)
         Text("$correct מתוך $total תשובות נכונות", fontSize = 22.sp, color = Ink)
-        Text("הרווחת ⭐ $earned נקודות", fontSize = 22.sp, color = Orange, fontWeight = FontWeight.Bold)
-        if (bonus > 0) Text("בונוס על האימון: +$bonus ⭐", fontSize = 20.sp, color = Green, fontWeight = FontWeight.Bold)
+        val work = Office.atWork
+        Text(if (work) "הרווחת $earned ₪ למשכורת 💼" else "הרווחת ⭐ $earned נקודות", fontSize = 22.sp, color = Orange, fontWeight = FontWeight.Bold)
+        if (bonus > 0) Text("בונוס על האימון: +$bonus ${if (work) "₪" else "⭐"}", fontSize = 20.sp, color = Green, fontWeight = FontWeight.Bold)
+        if (work) Text("💰 הבוס ישלם את המשכורת (${Office.owed} ₪) כשיוצאים מהעבודה", fontSize = 16.sp, color = Purple, textAlign = TextAlign.Center)
         Text("🔥 ${Store.streak} ימים ברצף", fontSize = 18.sp, color = Red)
         Spacer(Modifier.height(6.dp))
         BigButton("עוד סיבוב 🎯", Pink, onClick = again)
-        BigButton("לבית שלי 🏠", Purple, onClick = onHouse)
-        BigButton("לתפריט הראשי", Blue, onClick = onExit)
+        if (Office.atWork) BigButton("חזרה למשרד 💼", Purple, onClick = onHouse)
+        else {
+            BigButton("לבית שלי 🏠", Purple, onClick = onHouse)
+            BigButton("לתפריט הראשי", Blue, onClick = onExit)
+        }
     }
 }
