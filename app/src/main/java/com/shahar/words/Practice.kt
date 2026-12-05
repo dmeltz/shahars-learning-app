@@ -200,6 +200,8 @@ fun FlashCard(q: Q, onDone: (Boolean, Int) -> Unit) {
 @Composable
 fun MultipleChoice(q: Q, fromEnglish: Boolean, onDone: (Boolean, Int) -> Unit) {
     var chosen by remember { mutableStateOf<Word?>(null) }
+    // Two steps, so a slip of the finger doesn't count: tap to mark, then "בדיקה" to answer.
+    var selected by remember { mutableStateOf<Word?>(null) }
     LaunchedEffect(Unit) { if (fromEnglish) Speaker.speak(q.word.en) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Prompt(if (fromEnglish) "מה הפירוש בעברית?" else "איך אומרים את זה באנגלית?")
@@ -207,27 +209,30 @@ fun MultipleChoice(q: Q, fromEnglish: Boolean, onDone: (Boolean, Int) -> Unit) {
             emoji = if (fromEnglish) "" else q.word.emoji)
         q.options.forEach { opt ->
             val picked = chosen
+            val marked = picked == null && opt == selected
             val bg = when {
-                picked == null -> Color.White
+                picked == null -> if (marked) MarkBg else Color.White
                 opt == q.word -> Green
                 opt == picked -> Red
                 else -> Color.White
             }
-            val fg = if (bg == Color.White) Ink else Color.White
+            val fg = if (bg == Color.White || marked) Ink else Color.White
             Text(
                 if (fromEnglish && Store.isTomer) "${opt.emoji}  ${opt.he}" else if (fromEnglish) opt.he else opt.en,
                 fontSize = 22.sp, fontWeight = FontWeight.Bold, color = fg, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(bg)
-                    .border(2.dp, Purple.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
-                    .clickable(enabled = picked == null) {
-                        chosen = opt
-                        Stats.picked(opt.en)
-                        Speaker.speak(q.word.en)
-                    }
+                    .border(if (marked) 4.dp else 2.dp, if (marked) Purple else Purple.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
+                    .clickable(enabled = picked == null) { selected = opt }
                     .padding(vertical = 16.dp, horizontal = 12.dp),
             )
         }
         val c = chosen
+        if (c == null) CheckButton(selected != null) {
+            val sel = selected ?: return@CheckButton
+            chosen = sel
+            Stats.picked(sel.en)
+            Speaker.speak(q.word.en)
+        }
         if (c != null) {
             val ok = c == q.word
             Feedback(ok, Store.pts(10), q.word, Store.miss(10))
@@ -240,6 +245,8 @@ fun MultipleChoice(q: Q, fromEnglish: Boolean, onDone: (Boolean, Int) -> Unit) {
 @Composable
 fun ListenAndPick(q: Q, onDone: (Boolean, Int) -> Unit) {
     var chosen by remember { mutableStateOf<Word?>(null) }
+    // Two steps, so a slip of the finger doesn't count: tap to mark, then "בדיקה" to answer.
+    var selected by remember { mutableStateOf<Word?>(null) }
     LaunchedEffect(Unit) { Speaker.speak(q.word.en) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Prompt(Store.g("הקשיבי ולחצי על התמונה הנכונה:", "תקשיב ולחץ על התמונה הנכונה:"))
@@ -253,31 +260,34 @@ fun ListenAndPick(q: Q, onDone: (Boolean, Int) -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pair.forEach { opt ->
                     val picked = chosen
+                    val marked = picked == null && opt == selected
                     val bg = when {
-                        picked == null -> Color.White
+                        picked == null -> if (marked) MarkBg else Color.White
                         opt == q.word -> Green
                         opt == picked -> Red
                         else -> Color.White
                     }
                     Column(
                         Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(bg)
-                            .border(2.dp, Purple.copy(alpha = 0.3f), RoundedCornerShape(20.dp))
-                            .clickable(enabled = picked == null) {
-                                chosen = opt
-                                Stats.picked(opt.en)
-                                Speaker.speak(q.word.en)
-                            }
+                            .border(if (marked) 4.dp else 2.dp, if (marked) Purple else Purple.copy(alpha = 0.3f), RoundedCornerShape(20.dp))
+                            .clickable(enabled = picked == null) { selected = opt }
                             .padding(vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(opt.emoji, fontSize = 56.sp, textAlign = TextAlign.Center)
                         // The Hebrew word makes clear what the picture means.
-                        Text(opt.he, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = if (bg == Color.White) Ink else Color.White)
+                        Text(opt.he, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = if (bg == Color.White || marked) Ink else Color.White)
                     }
                 }
             }
         }
         val c = chosen
+        if (c == null) CheckButton(selected != null) {
+            val sel = selected ?: return@CheckButton
+            chosen = sel
+            Stats.picked(sel.en)
+            Speaker.speak(q.word.en)
+        }
         if (c != null) {
             val ok = c == q.word
             Feedback(ok, Store.pts(10), q.word, Store.miss(10))
@@ -393,4 +403,13 @@ fun Summary(
             BigButton("לתפריט הראשי", Blue, onClick = onExit)
         }
     }
+}
+
+/** Light purple behind an answer that is marked but not checked yet. */
+val MarkBg = Color(0xFFE9E1FF)
+
+/** The second step of a multiple-choice answer: the kid marks an option, then presses this to check it. */
+@Composable
+fun CheckButton(ready: Boolean, onCheck: () -> Unit) {
+    BigButton(if (ready) "בדיקה ✓" else "בוחרים תשובה ואז בודקים", Green, enabled = ready, onClick = onCheck)
 }

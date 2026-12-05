@@ -19,6 +19,7 @@ const fake = {
   onFocus(room) { console.log('focus', room); },
   onAtShop(id, self) { console.log('at shop', id, self); },
   onAte(id) { console.log('ate', id); },
+  onBuddyRoom(id, room) { console.log('buddy room', id, room); },
   onHungryNo(id) { house.sayEn(id, id, "No! I'm hungry! Take me to the grocery store! 😤"); },
   onWork(id, what) {
     console.log('work', id, what);
@@ -429,7 +430,7 @@ function startHouse() {
         c.room = b.room;
         const here = roomAt(c.holder.position.x, c.holder.position.z);
         // A friend the kid just walked somewhere (or is walking now) stays put.
-        const busy = !b.main && (selected === c.id || c.stayT > 0);
+        const busy = (!b.main && (selected === c.id || c.stayT > 0)) || !!c.carrying;
         if (here !== b.room && !busy) {
           c.task = null;
           standUp(c);
@@ -1513,6 +1514,7 @@ function startHouse() {
       }
       if (c.kick) kickStep(c, dt);
       if (c.eatT > 0) eatStep(c, dt);
+      if (!c.guest && !c.town) { carryCheck(c, dt); roomReport(c, dt); }
       // "Oh-oh": a little head shake.
       if (c.shakeT > 0) {
         c.shakeT -= dt;
@@ -1621,15 +1623,53 @@ function startHouse() {
     c.homeT = 0;
     c.selfShop = false;
     if (selected === c.id) select(null);
+    c.carrying = eaters;
+    carryHome(c);
+    if (selected !== c.id) follow = c.id;
+    return true;
+  }
+  /** The friend with the food bag walks to the dining table (and puts the food on it there). */
+  function carryHome(c) {
+    const eaters = c.carrying;
+    if (!eaters) return;
+    c.carryT = 0;
     const T = tableSpot();
     const spot = besideTable(c, T) || { x: T.x, z: T.z + T.hz + 0.5 };
     setBag(c, true);
     if (!walkTo(c, spot.x, spot.z, { type: 'deliver', eaters })) deliver(c, eaters);
-    if (selected !== c.id) follow = c.id;
-    return true;
+  }
+  /**
+   * Holding the food bag, a friend only wants to get home and eat. The kid may still walk it around
+   * (tap it, then a spot, or the joystick), but: in the dining room it goes straight to the table, and
+   * anywhere else, once it stands still for a few seconds, it heads home by itself again.
+   */
+  function carryCheck(c, dt) {
+    if (!c.carrying || c.eatT > 0) return;
+    if (c.task && (c.task.type === 'deliver' || c.task.type === 'sit')) return;
+    if (c.path.length || (selected === c.id && stick.id != null)) { c.carryT = 0; return; }
+    const T = tableSpot();
+    const here = roomAt(c.holder.position.x, c.holder.position.z);
+    if (here === T.room) {
+      // Already sitting at the table: put the food down and eat right here.
+      if (c.seat) { deliver(c, c.carrying); return; }
+      carryHome(c);
+      return;
+    }
+    c.carryT = (c.carryT || 0) + dt;
+    if (c.carryT > (selected === c.id ? 6 : 2)) {
+      if (selected === c.id) select(null);
+      say(c.id, "I'm hungry! Let's go home and eat! 🏠", false);
+      carryHome(c);
+    }
+  }
+  /** The kid pressed the dining room button: the friend with the food goes there to eat. */
+  function carryTo(room) {
+    const T = tableSpot();
+    if (room !== T.room) return;
+    for (const c of chars.values()) if (c.carrying && !(c.task && c.task.type === 'deliver') && !(c.eatT > 0)) carryHome(c);
   }
   function deliver(c, eaters) {
-    if (c) setBag(c, false);
+    if (c) { setBag(c, false); c.carrying = null; }
     const T = tableSpot();
     const all = [];
     for (const e of eaters) for (const f of e.food || []) all.push({ f, eater: e.id });
@@ -1640,7 +1680,8 @@ function startHouse() {
       scene.add(sp);
       foodOnTable.push({ sprite: sp, eater: q.eater });
     });
-    if (c) say(c.id, '🛍️ 🏠', false);
+    // The shopper calls everyone who lives in the house to come and eat.
+    if (c) say(c.id, 'Come and eat, everyone! 🍽️', false);
     for (const e of eaters) {
       const ec = chars.get(e.id);
       if (ec) goEat(ec, T); else bridge.onAte(e.id);
@@ -1679,6 +1720,27 @@ function startHouse() {
     }
     c.cheerT = 1.6;
     bridge.onAte(c.id);
+  }
+
+  /**
+   * Which room each of the kid's friends really stands in, for the line under the house
+   * ("Bella in the living room"). The app picks rooms for them, but the kid can walk them anywhere.
+   * Told only when a friend stands still in a room other than the one the app thinks; -1 = out of the house.
+   */
+  function roomReport(c, dt) {
+    if (c.main) return;
+    c.reportT = (c.reportT || 0) - dt;
+    if (c.reportT > 0) return;
+    c.reportT = 1;
+    if (c.path.length || (selected === c.id && stick.id != null)) return;
+    const here = roomAt(c.holder.position.x, c.holder.position.z);
+    const local = here >= 0 && houseOf(here) === 0 ? here - HOUSES[0].first : -1;
+    if (local === c.told && (here === c.room || local < 0)) return;
+    // Told already and the app has not caught up yet: say it again only now and then.
+    if (local === c.told && (c.toldAgainT = (c.toldAgainT || 0) - 1) > 0) return;
+    c.toldAgainT = 10;
+    c.told = local;
+    bridge.onBuddyRoom(c.id, local);
   }
 
   /** A friend the kid walked to the grocery store opens the shop; one that shopped alone goes home after a bit. */
@@ -1834,7 +1896,12 @@ function startHouse() {
     /** Look at the street ("street") or at a whole house ("h0", "h1"...). */
     look(where) {
       overview = false;
-      if (/^r\d+$/.test(where)) { focusOn(Number(where.slice(1))); return; }
+      if (/^r\d+$/.test(where)) {
+        focusOn(Number(where.slice(1)));
+        // The dining room button sends the friend with the food bag to the table.
+        carryTo(Number(where.slice(1)) + HOUSES[0].first);
+        return;
+      }
       if (where === 'street' && STREET >= 0) {
         const r = ROOMS[STREET];
         goal.target.set(Math.min(r.x1 - 8, Math.max(r.x0 + 8, cam.target.x)), 0.6, r.z0 + 3);

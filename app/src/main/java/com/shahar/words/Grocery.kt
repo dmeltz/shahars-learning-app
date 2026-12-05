@@ -60,6 +60,9 @@ object Grocery {
     private val basket = mutableSetOf<String>()
     /** Food on its way to the table, and since when (ms), in case it never gets eaten on screen. */
     private val delivering = mutableMapOf<String, Long>()
+    /** Who is carrying the food bag home right now (null when nobody). */
+    var carrier: String? = null
+        private set
     private var lastTalk = 0L
     /** Now (ms), updated every second while the house is open, so the hunger meters move. */
     var clock by mutableStateOf(System.currentTimeMillis())
@@ -96,6 +99,7 @@ object Grocery {
         alone.clear()
         basket.clear()
         delivering.clear()
+        carrier = null
         tell(Hunger.catchUp())
         refresh()
         lastTalk = 0L
@@ -261,12 +265,14 @@ object Grocery {
             list.put(org.json.JSONObject().put("id", id).put("food", food))
             delivering[id] = now
         }
+        carrier = shopper
         HouseCam.bringHome(shopper, list.toString())
     }
 
     /** A friend finished eating at the table (from the 3D page). */
     fun ate(id: String) {
         val mine = delivering.remove(id) != null
+        if (delivering.isEmpty()) carrier = null
         val first = Hunger.eaten(id)
         refresh()
         if (first || mine) buddy(id)?.let { speak(it, Hunger.fullLine()) }

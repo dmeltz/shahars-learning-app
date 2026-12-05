@@ -268,6 +268,12 @@ object Hunger {
 
     fun goHomeLine(): String = "Let's go home and eat! 🏠"
 
+    fun carryLine(): String = listOf(
+        "I'm hungry! Take me home to eat! 🏠",
+        "I have our food! Let's go to the dining room! 🍽️",
+        "I'm so hungry! I want to eat at home! 😋",
+    ).random()
+
     fun goingAloneLine(): String = "OK, I'm going to the store by myself! 😤🛒"
 
     fun boughtAloneLine(m: Meal, cost: Int): String =

@@ -204,6 +204,8 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit, onWork: (Screen) -> Unit
         }
         // The kid's own first friend always follows them to the room they are looking at.
         fun roomOf(b: Buddy): Int = if (b.id == Store.starter) Store.room else buddyRooms[b.id] ?: Store.room
+        // Friends the kid walked out of the house (to the street, the town, the other house).
+        val outside = remember { mutableStateMapOf<String, Boolean>() }
         var news by remember { mutableStateOf<String?>(null) }
         // Every few seconds one of the friends walks over to another room.
         LaunchedEffect(Unit) {
@@ -232,12 +234,16 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit, onWork: (Screen) -> Unit
             House3D(
                 Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(24.dp)).border(3.dp, Purple, RoundedCornerShape(24.dp)),
                 buddyRooms,
+                onBuddyRoom = { id, room ->
+                    // The page tells where a friend really is, so the line under the house is right.
+                    if (room in ROOMS.indices) { buddyRooms[id] = room; outside.remove(id) } else outside[id] = true
+                },
             )
         }
-        val elsewhere = ownedBuddies().filter { roomOf(it) != Store.room }
+        val elsewhere = ownedBuddies().filter { it.id != Store.starter && (outside[it.id] == true || roomOf(it) != Store.room) }
         val hungryNow = ownedBuddies().filter { (Grocery.levels[it.id] ?: 0) > 0 }
         val hungerLine = Grocery.note ?: if (hungryNow.isNotEmpty()) "😋 רעבים: " + hungryNow.joinToString(", ") { it.he } + " · " + Store.g("קחי", "קח") + " מישהו למכולת 🛒" else null
-        val status = news ?: hungerLine ?: if (Neighbors.loading || (neighbour == null && Neighbors.note.isNotEmpty())) Neighbors.note else if (elsewhere.isNotEmpty()) "👀 " + elsewhere.joinToString(" · ") { "${it.he} ב${ROOMS[roomOf(it)]}" } else null
+        val status = news ?: hungerLine ?: if (Neighbors.loading || (neighbour == null && Neighbors.note.isNotEmpty())) Neighbors.note else if (elsewhere.isNotEmpty()) "👀 " + elsewhere.joinToString(" · ") { "${it.he} ${if (outside[it.id] == true) "מחוץ לבית" else "ב" + ROOMS[roomOf(it)]}" } else null
         Text(
             status ?: Store.g(
                 "הקישי על חבר ואז על מקום כדי שילך לשם (או הזיזי עם הג'ויסטיק 🕹️). גררי חפצים, הקישי לסיבוב, הקשה כפולה למחסן.",
