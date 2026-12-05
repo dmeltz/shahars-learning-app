@@ -143,8 +143,11 @@ if (WORLD.street) {
   open(park, l1, 'x', pk.x0, pmz, 2.6);
   open(park, v1, 'x', pk.x1, pmz, 2.6);
   // In the park: a pond, a playground and a few trees, which you walk around.
-  const pond = { x0: pk.x0 + 4, x1: pk.x0 + 12, z0: pk.z0 + 9, z1: pk.z0 + 17 };
-  const play = { x0: pk.x1 - 11, x1: pk.x1 - 4, z0: pk.z0 + 10, z1: pk.z0 + 16 };
+  // Both stand in the top corners, clear of the paths that cross the park from gate to gate
+  // (they used to sit across the side-to-side path, so friends had to walk around them).
+  const pathZ = (pk.z0 + pk.z1) / 2 - 0.9 - 1.2;
+  const pond = { x0: pk.x0 + 4, x1: pk.x0 + 12, z0: pathZ - 8, z1: pathZ };
+  const play = { x0: pk.x1 - 11, x1: pk.x1 - 4, z0: pathZ - 6, z1: pathZ };
   OBSTACLES.push(pond, play);
   TOWN.pond = pond; TOWN.play = play;
   TOWN.trees = [[pk.x0 + 2.5, pk.z0 + 2.5], [pk.x1 - 2.5, pk.z0 + 2.5], [pk.x0 + 2.5, pk.z1 - 2.5], [pk.x1 - 2.5, pk.z1 - 2.5], [pk.x0 + 16, pk.z0 + 4], [pk.x0 + 18, pk.z1 - 4]];
