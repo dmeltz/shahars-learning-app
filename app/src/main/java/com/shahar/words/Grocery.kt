@@ -12,10 +12,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -96,6 +92,8 @@ object Grocery {
     /** The house screen opened: catch up on meals bought while the kid was away. */
     fun start() {
         openFor = null
+        payFor = null
+        said = null
         alone.clear()
         basket.clear()
         delivering.clear()
@@ -208,10 +206,10 @@ object Grocery {
         val have = (cart[f.id] ?: 0) + 1
         if (have <= need) cart[f.id] = have
         val line = Hunger.cartLine(f, have, need)
-        // Counting out loud: "1 banana", "2 bananas"...
-        Speaker.speak(ascii(if (have <= need) f.say(have) else line))
-        if (cartReady()) Speaker.speak(Hunger.payQuestion())
-        return line
+        // Counting out loud: "1 banana", "2 bananas"... and when everything is in: off to the register.
+        val ready = cartReady()
+        Speaker.speak(ascii((if (have <= need) f.say(have) else line) + if (ready) ". $REGISTER" else ""))
+        return if (ready) "$line $REGISTER" else line
     }
 
     fun emptyCart() {
@@ -246,6 +244,9 @@ object Grocery {
     fun close() {
         val shopper = openFor
         openFor = null
+        payFor = null
+        said = null
+        shopper?.let { HouseCam.cart(it, "[]") }
         cart.clear()
         cartFor = null
         misses = 0
@@ -278,9 +279,133 @@ object Grocery {
         if (first || mine) buddy(id)?.let { speak(it, Hunger.fullLine()) }
     }
 
+    // ---------- The store you walk into: a cart, food from the shelves, the cashier at the register ----------
+
+    /** The friend standing at the register: the cashier's window (the sum to solve) is open. */
+    var payFor by mutableStateOf<String?>(null)
+    /** The last thing said in the store, for the shopping list. */
+    var said by mutableStateOf<String?>(null)
+    const val REGISTER = "Let's go to the register! 🧾"
+
+    /** The cashier says something (in her bubble, and out loud). */
+    fun cashier(line: String, cheer: Boolean = false) {
+        HouseCam.cashier(line, cheer)
+        Speaker.speak(ascii(line))
+        said = "🧑‍💼 $line"
+    }
+
+    fun refreshCart() = sendCart()
+
+    /** The cashier's window closed: paid, so the shopper takes the bag home; not paid, it waits there. */
+    fun closeRegister() {
+        payFor = null
+        if (basket.isNotEmpty()) close()
+    }
+
+    /** What is in the cart, for the 3D cart. */
+    private fun sendCart() {
+        val id = openFor ?: return
+        val list = org.json.JSONArray()
+        cart.forEach { (f, n) -> foodOf(f)?.let { list.put(org.json.JSONObject().put("e", it.emoji).put("n", n)) } }
+        HouseCam.cart(id, list.toString())
+    }
+
+    /** What is still missing from the cart: "2 bananas and 1 bag of pasta". */
+    fun missing(): String {
+        val b = customer() ?: return ""
+        val m = Hunger.meal(b.id)
+        val left = m.want.filter { (cart[it] ?: 0) < m.qtyOf(it) }
+        return left.mapNotNull { id -> foodOf(id)?.say(m.qtyOf(id) - (cart[id] ?: 0)) }.joinToString(" and ")
+    }
+
+    /**
+     * From the 3D store: "in" (a friend walked in and took a cart), "take:<food>" (it took one from
+     * the shelf), "pay" (it stands at the register), "out" (it walked out).
+     */
+    fun event(id: String, what: String) {
+        val b = buddy(id) ?: return
+        val busy = id in alone || id == carrier
+        when {
+            what == "in" -> {
+                if (busy || (openFor != null && openFor != id)) return
+                openFor = id
+                cart.clear()
+                cartFor = null
+                misses = 0
+                customer()?.let { choose(it.id) }
+                sendCart()
+                cashier(
+                    when {
+                        Hunger.shoppers().isEmpty() -> "Hello! Nobody is hungry now. You can look around!"
+                        Hunger.hungry().isEmpty() -> "Hello! Welcome! Nobody is hungry yet, but you can buy food for later."
+                        else -> "Hello! Welcome to the grocery store! Take a cart and fill it!"
+                    },
+                )
+            }
+            what.startsWith("take:") -> {
+                if (busy) return
+                if (openFor == null) openFor = id
+                if (openFor != id) return
+                val f = foodOf(what.removePrefix("take:")) ?: return
+                val line = add(f)
+                said = line
+                HouseCam.sayEn(b.id, b.he, line)
+                sendCart()
+                if (cartReady()) HouseCam.goPay(id)
+            }
+            what == "pay" -> {
+                if (openFor != id) return
+                when {
+                    cartReady() -> { payFor = id; cashier("Hello! Let's see... How much do we pay? 🧾") }
+                    cart.isEmpty() -> cashier("Your cart is empty! Take food from the shelves first. 🛒")
+                    else -> cashier("Your cart is not ready yet. You need ${missing()}.")
+                }
+            }
+            what == "out" -> if (openFor == id) close()
+        }
+    }
+
+    /** The kid pressed "out" on the shopping list: the friend walks out (and the store closes). */
+    fun leave() {
+        val id = openFor ?: return
+        close()
+        HouseCam.goOut(id)
+    }
+
+    /**
+     * The register's sum as small steps: first every "how many × price", then adding up one by one.
+     * For Tomer (2nd grade) adding a number that is not round goes in two steps (tens, then ones).
+     */
+    fun paySteps(m: Meal): List<PayStep> {
+        val young = Store.isTomer
+        val out = mutableListOf<PayStep>()
+        val terms = m.want.map { id ->
+            val q = m.qtyOf(id)
+            val p = foodOf(id)?.price ?: 0
+            if (q > 1) out.add(PayStep("$q × $p", q * p, if (q <= 5) "$p + ".repeat(q - 1) + "$p" else "$q פעמים $p"))
+            q * p
+        }
+        var sum = terms.firstOrNull() ?: 0
+        for (t in terms.drop(1)) {
+            if (young && t >= 10 && t % 10 != 0 && sum % 10 != 0) {
+                val tens = t / 10 * 10
+                out.add(PayStep("$sum + $tens", sum + tens, "מוסיפים $tens: ${tens / 10} עשרות"))
+                sum += tens
+                out.add(PayStep("$sum + ${t % 10}", sum + t % 10, "סופרים עוד ${t % 10}"))
+                sum += t % 10
+            } else {
+                out.add(PayStep("$sum + $t", sum + t, "קודם העשרות, אחר כך האחדות"))
+                sum += t
+            }
+        }
+        if (out.isEmpty()) out.add(PayStep(m.sum, m.total, "זה המחיר של הכול"))
+        return out
+    }
+
     fun stop() {
         Hunger.flush()
         openFor = null
+        payFor = null
         alone.clear()
     }
 }
@@ -305,148 +430,180 @@ fun HungerClock() {
     }
 }
 
-/** The grocery store: what the hungry friends want, the shelves (English, tap to put one in the cart), and the register. */
+/**
+ * The shopping list, over the 3D store while your friend shops: what the house wants (tap a food to
+ * walk to its shelf), how much of it is in the cart, and buttons for the register and the way out.
+ */
 @Composable
-fun GroceryDialog(shopperId: String, onClose: () -> Unit) {
+fun GroceryPanel(shopperId: String, modifier: Modifier = Modifier) {
     val shopper = ownedBuddies().firstOrNull { it.id == shopperId }
-    var line by remember { mutableStateOf<String?>(null) }
     var hebrew by remember { mutableStateOf(false) }
-    var typed by remember { mutableStateOf("") }
-    val hungry = Hunger.shoppers()
     val customer = Grocery.customer()
     val meal = customer?.let { Hunger.meal(it.id) }
-    LaunchedEffect(shopperId) {
-        val first = when {
-            hungry.isEmpty() -> "Hello! Nobody is hungry now. Come back later!"
-            Hunger.hungry().isEmpty() -> "Welcome! Nobody is hungry yet, but we can buy food for later."
-            else -> "Welcome to the grocery store! Let's fill the cart."
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xF2F3FFF0))
+            .border(2.dp, Green, RoundedCornerShape(18.dp)).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (shopper != null) Image(painterResource(shopper.happy), contentDescription = shopper.he, modifier = Modifier.size(30.dp))
+            Text("🛒 Shopping list", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
+            if (customer != null) HungerBar(customer.id, Modifier.size(width = 46.dp, height = 7.dp))
+            Text("⭐ ${Store.points}", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Orange)
         }
-        line = first
-        Speaker.speak(first)
+        if (meal == null) {
+            Text("😊 Nobody is hungry now.", fontSize = 15.sp, color = Purple, fontWeight = FontWeight.Bold)
+        } else {
+            val ask = "We want ${foodList(meal)}."
+            Text(
+                "🔊 $ask", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink,
+                modifier = Modifier.clickable { Speaker.speak(ask) },
+            )
+            // Each food on the list: tap it and your friend walks to its shelf.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                meal.want.forEach { id ->
+                    val f = foodOf(id) ?: return@forEach
+                    val have = Grocery.cart[id] ?: 0
+                    val need = meal.qtyOf(id)
+                    val done = have >= need
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                            .background(if (done) Color(0xFFDDF5D5) else Color.White)
+                            .border(2.dp, if (done) Green else Orange, RoundedCornerShape(12.dp))
+                            .clickable { HouseCam.goShelf(shopperId, id) }.padding(4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("${f.emoji} ${f.en}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink, maxLines = 1)
+                        if (hebrew) Text(f.he, fontSize = 12.sp, color = Purple)
+                        Text((if (done) "✓ " else "") + "$have / $need", fontSize = 14.sp, color = if (done) Green else Orange, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        Grocery.said?.let { Text(it, fontSize = 13.sp, color = Purple, fontWeight = FontWeight.Bold, maxLines = 2) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val ready = Grocery.cartReady()
+            Text(
+                "🧾 לקופה", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (ready) Green else Green.copy(alpha = 0.45f))
+                    .clickable { HouseCam.goPay(shopperId) }.padding(vertical = 7.dp),
+            )
+            if (Grocery.cart.isNotEmpty()) Text(
+                "🗑️ לרוקן", fontSize = 14.sp, color = Purple, textAlign = TextAlign.Center,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White)
+                    .clickable { Grocery.emptyCart(); Grocery.refreshCart() }.padding(horizontal = 8.dp, vertical = 7.dp),
+            )
+            Text(
+                if (hebrew) "עברית ✓" else "💡 עברית", fontSize = 14.sp, color = Purple, textAlign = TextAlign.Center,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White)
+                    .clickable { hebrew = !hebrew }.padding(horizontal = 8.dp, vertical = 7.dp),
+            )
+            Text(
+                "👋 יציאה", fontSize = 14.sp, color = Purple, textAlign = TextAlign.Center,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White)
+                    .clickable { Grocery.leave() }.padding(horizontal = 8.dp, vertical = 7.dp),
+            )
+        }
+        Text(
+            Store.g("הקישי על אוכל במדף (או ברשימה) כדי לשים אותו בעגלה", "הקש על אוכל במדף (או ברשימה) כדי לשים אותו בעגלה"),
+            fontSize = 12.sp, color = Ink,
+        )
     }
+}
+
+/** At the register: the cashier asks how much it all costs; the sum is solved in small steps. */
+@Composable
+fun RegisterDialog(onClose: () -> Unit) {
+    val customer = remember { Grocery.customer() }
+    val meal = remember { customer?.let { Hunger.meal(it.id) } }
+    if (meal == null) { LaunchedEffect(Unit) { onClose() }; return }
+    val steps = remember { Grocery.paySteps(meal) }
+    val total = meal.total
+    var at by remember { mutableStateOf(0) }
+    var typed by remember { mutableStateOf("") }
+    var misses by remember { mutableStateOf(0) }
+    var line by remember { mutableStateOf<String?>(null) }
+    var paid by remember { mutableStateOf(false) }
+    var broke by remember { mutableStateOf(false) }
+    val cashier = ALL_BUDDIES.firstOrNull { it.id == "sali_g" }
+    val done = at >= steps.size
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.92f).clip(RoundedCornerShape(24.dp)).background(Color(0xFFF3FFF0))
                 .border(3.dp, Green, RoundedCornerShape(24.dp)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("🛒 Grocery store", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
-                Text("⭐ ${Store.points}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Orange)
-            }
-            if (hungry.isEmpty()) {
-                Text("😊 Nobody is hungry now.", fontSize = 17.sp, color = Purple, fontWeight = FontWeight.Bold)
-            }
-            // The order for the whole house (everyone eats together). Tap to hear it again.
-            if (meal != null) {
-                val ask = "We want ${foodList(meal)}."
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFFFF4C2))
-                        .border(2.dp, Orange, RoundedCornerShape(16.dp))
-                        .clickable { Speaker.speak(ask) }.padding(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy((-12).dp)) {
-                        hungry.take(4).forEach { b ->
-                            Image(painterResource(b.happy), contentDescription = b.he, modifier = Modifier.size(36.dp).clip(CircleShape).background(Color.White))
-                        }
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            HungerBar(customer?.id ?: "", Modifier.size(width = 56.dp, height = 8.dp))
-                            if (Hunger.level() == 0) Text("not hungry yet", fontSize = 12.sp, color = Green)
-                        }
-                        Text("🔊 $ask", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink)
-                    }
+                if (cashier != null) Image(painterResource(if (paid) cashier.cheer else cashier.happy), contentDescription = "Cashier", modifier = Modifier.size(54.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("🧾 Cashier", fontSize = 14.sp, color = Purple, fontWeight = FontWeight.Bold)
                     Text(
-                        meal.want.joinToString("  ") { (foodOf(it)?.emoji ?: "") + " ${Grocery.cart[it] ?: 0}/${meal.qtyOf(it)}" },
-                        fontSize = 15.sp, color = Ink,
+                        if (paid) "Thank you! Enjoy your meal! 😋" else "How much do we pay?",
+                        fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink,
                     )
                 }
+                Text("⭐ ${Store.points}", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Orange)
             }
-            line?.let {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (shopper != null) Image(painterResource(shopper.cheer), contentDescription = shopper.he, modifier = Modifier.size(34.dp))
-                    Text(it, fontSize = 16.sp, color = Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                meal.want.forEach { id ->
+                    val f = foodOf(id) ?: return@forEach
+                    Text("${f.emoji} ${f.say(meal.qtyOf(id))}  ·  ${f.priceText}", fontSize = 15.sp, color = Ink)
+                }
+                CompositionLocalProviderLtr {
+                    Text("${meal.sum} = ${if (done) "$total" else "?"}", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Purple)
                 }
             }
-            if (meal != null && Grocery.cartReady()) {
-                // The register: work out how much to pay.
-                Column(
-                    Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)).background(Color.White).padding(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text("🧾 How much do we pay?", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink)
-                    meal.want.forEach { id ->
-                        val f = foodOf(id) ?: return@forEach
-                        Text("${f.emoji} ${f.say(meal.qtyOf(id))}  ·  ${f.priceText}", fontSize = 15.sp, color = Ink)
-                    }
-                    CompositionLocalProviderLtr {
-                        Text("${meal.sum} = ${typed.ifEmpty { "?" }}", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Purple)
-                    }
-                    if (Grocery.misses >= 3) {
-                        val steps = meal.want.filter { meal.qtyOf(it) > 1 }.joinToString(",  ") { id ->
-                            val q = meal.qtyOf(id); val p = foodOf(id)?.price ?: 0; "$q × $p = ${q * p}"
-                        }
-                        Text("💡 $steps", fontSize = 15.sp, color = Orange, fontWeight = FontWeight.Bold)
-                    }
-                    Keypad(
-                        onDigit = { if (typed.length < 4) typed += it },
-                        onBack = { typed = typed.dropLast(1) },
-                        onOk = {
-                            val n = typed.toIntOrNull()
-                            if (n != null) {
-                                val r = Grocery.pay(n)
-                                line = if (r == "NOPOINTS") "אין מספיק נקודות 😕 צריך לתרגל עוד קצת" else r
-                                typed = ""
+            if (steps.size > 1 && !done) Text("זה תרגיל גדול, אז פותרים אותו בשלבים קטנים 👇", fontSize = 14.sp, color = Ink)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                steps.take(at).forEach { st ->
+                    CompositionLocalProviderLtr { Text("✓ ${st.q} = ${st.a}", fontSize = 16.sp, color = Green, fontWeight = FontWeight.Bold) }
+                }
+            }
+            if (!done) {
+                val st = steps[at]
+                if (steps.size > 1) Text("שלב ${at + 1} מתוך ${steps.size}", fontSize = 13.sp, color = Ink)
+                CompositionLocalProviderLtr {
+                    Text("${st.q} = ${typed.ifEmpty { "?" }}", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                }
+                line?.let { Text(it, fontSize = 15.sp, color = Orange, fontWeight = FontWeight.Bold) }
+                if (misses >= 2) Text("💡 ${st.hint}", fontSize = 15.sp, color = Blue, fontWeight = FontWeight.Bold)
+                if (misses >= 4) Text("התשובה היא ${st.a}. ${Store.g("הקלידי", "הקלד")} אותה ✍️", fontSize = 15.sp, color = Blue)
+                Keypad(
+                    onDigit = { if (typed.length < 5) typed += it },
+                    onBack = { typed = typed.dropLast(1) },
+                    onOk = {
+                        val n = typed.toIntOrNull() ?: return@Keypad
+                        typed = ""
+                        if (n == st.a) {
+                            at++
+                            misses = 0
+                            line = if (at < steps.size) "Right! ✓ ${Store.g("עכשיו השלב הבא", "עכשיו השלב הבא")}" else null
+                            if (at >= steps.size) {
+                                val r = Grocery.pay(total)
+                                if (r == "NOPOINTS") broke = true
+                                else { paid = true; Grocery.cashier("Yes! $total shekels. Thank you! Enjoy your meal! 😋", true) }
                             }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        "↩️ חזרה למדפים", fontSize = 14.sp, color = Purple,
-                        modifier = Modifier.clickable { Grocery.emptyCart(); typed = "" }.padding(4.dp),
-                    )
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        } else {
+                            misses++
+                            line = Hunger.tryAgainLine()
+                            Speaker.speak(line.replace(Regex("[^\\p{ASCII}]"), "").trim())
+                        }
+                    },
                     modifier = Modifier.weight(1f),
-                ) {
-                    items(FOODS) { f ->
-                        val n = Grocery.cart[f.id] ?: 0
-                        Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (n > 0) Color(0xFFFFF4C2) else Color.White)
-                                .border(2.dp, if (n > 0) Orange else Green.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-                                .clickable { line = Grocery.add(f) }
-                                .padding(6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(f.emoji + if (n > 0) " ×$n" else "", fontSize = 30.sp)
-                            Text(f.en, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center)
-                            if (hebrew) Text(f.he, fontSize = 13.sp, color = Purple)
-                            Text(f.priceText, fontSize = 12.sp, color = Orange, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        }
-                    }
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                if (hebrew) "להסתיר עברית" else "💡 עזרה בעברית",
-                                fontSize = 15.sp, color = Purple, modifier = Modifier.clickable { hebrew = !hebrew }.padding(8.dp),
-                            )
-                            if (Grocery.cart.isNotEmpty()) Text(
-                                "🗑️ לרוקן את העגלה", fontSize = 15.sp, color = Purple,
-                                modifier = Modifier.clickable { Grocery.emptyCart() }.padding(8.dp),
-                            )
-                        }
-                    }
+                )
+            } else {
+                if (broke) {
+                    Text("אין מספיק נקודות 😕 צריך לעבוד עוד קצת", fontSize = 18.sp, color = Orange, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                } else {
+                    Text("💸 −$total ₪", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Green, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                    Text("נשאר לך ⭐ ${Store.points}", fontSize = 18.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 }
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                BigButton(if (broke) "סגירה" else "הביתה לאכול 🏠", Green, onClick = onClose)
             }
-            BigButton("יציאה מהמכולת 👋", Green, onClick = onClose)
         }
     }
 }

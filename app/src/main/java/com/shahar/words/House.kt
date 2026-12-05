@@ -92,7 +92,8 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit, onWork: (Screen) -> Unit
         TopBar("הבית שלי") { Office.backAtDesk = false; onBack() }
         // Friends get hungry; the grocery store opens when you walk a friend to it.
         HungerClock()
-        Grocery.openFor?.let { id -> GroceryDialog(id) { Grocery.close() } }
+        // In the store: the cashier's window at the register (the shopping list is over the 3D store, below).
+        if (Grocery.payFor != null) RegisterDialog { Grocery.closeRegister() }
         // Work at the office: the computer window, pay day with the boss, and off to practice.
         if (Office.computerFor != null) ComputerDialog { Office.computerFor = null }
         if (Office.paydayFor != null) PaydayDialog { Office.closePayday() }
@@ -230,15 +231,18 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit, onWork: (Screen) -> Unit
         }
         // A new house template means a new page: the house is drawn again in its new shape.
         // ...and when the neighbour's house arrives (or changes shape), the street is drawn again with it.
-        key(Store.layout, neighbour?.layout, neighbour?.profile) {
-            House3D(
-                Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(24.dp)).border(3.dp, Purple, RoundedCornerShape(24.dp)),
-                buddyRooms,
-                onBuddyRoom = { id, room ->
-                    // The page tells where a friend really is, so the line under the house is right.
-                    if (room in ROOMS.indices) { buddyRooms[id] = room; outside.remove(id) } else outside[id] = true
-                },
-            )
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            key(Store.layout, neighbour?.layout, neighbour?.profile) {
+                House3D(
+                    Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).border(3.dp, Purple, RoundedCornerShape(24.dp)),
+                    buddyRooms,
+                    onBuddyRoom = { id, room ->
+                        // The page tells where a friend really is, so the line under the house is right.
+                        if (room in ROOMS.indices) { buddyRooms[id] = room; outside.remove(id) } else outside[id] = true
+                    },
+                )
+            }
+            Grocery.openFor?.let { id -> GroceryPanel(id, Modifier.align(Alignment.TopCenter).padding(6.dp)) }
         }
         val elsewhere = ownedBuddies().filter { it.id != Store.starter && (outside[it.id] == true || roomOf(it) != Store.room) }
         val hungryNow = ownedBuddies().filter { (Grocery.levels[it.id] ?: 0) > 0 }

@@ -102,8 +102,28 @@ export const STREET = WORLD.street ? ROOMS.length : -1;
  * Roads are outdoor "rooms"; where two roads meet there is an opening as wide as the road.
  */
 export const TOWN = { roads: [], lines: [], blocks: {}, buildings: [], park: -1 };
+/**
+ * The foods of the grocery store (the app sends its list; this one is for the browser demo), and
+ * the colours of their little boxes on the shelves.
+ */
+const DEMO_FOODS = [
+  ['pasta', '🍝', 'pasta', 16], ['rice', '🍚', 'rice', 15], ['bread', '🍞', 'bread', 14], ['cheese', '🧀', 'cheese', 22],
+  ['eggs', '🥚', 'eggs', 20], ['milk', '🥛', 'milk', 12], ['apple', '🍎', 'apple', 5], ['banana', '🍌', 'banana', 4],
+  ['orange', '🍊', 'orange', 5], ['pear', '🍐', 'pear', 6], ['peach', '🍑', 'peach', 7], ['mango', '🥭', 'mango', 9],
+  ['kiwi', '🥝', 'kiwi', 4], ['lemon', '🍋', 'lemon', 3], ['avocado', '🥑', 'avocado', 8], ['carrot', '🥕', 'carrot', 3],
+  ['tomato', '🍅', 'tomato', 4], ['cucumber', '🥒', 'cucumber', 3], ['potato', '🥔', 'potato', 4], ['pepper', '🫑', 'pepper', 6],
+  ['onion', '🧅', 'onion', 3],
+].map(([id, emoji, en, price]) => ({ id, emoji, en, price, tag: price + ' ₪' }));
+export const FOOD_COLORS = {
+  pasta: '#F2C14E', rice: '#FFFFFF', bread: '#C98A55', cheese: '#FFD43B', eggs: '#F3E2C3', milk: '#EAF4FF',
+  apple: '#E53935', banana: '#FFE135', orange: '#FB8C00', pear: '#C0CA33', peach: '#FFAB91', mango: '#FFB300',
+  kiwi: '#7CB342', lemon: '#FFF176', avocado: '#558B2F', carrot: '#FF7043', tomato: '#E53935', cucumber: '#43A047',
+  potato: '#BCAAA4', pepper: '#66BB6A', onion: '#D7B899',
+};
 /** The "house" number of the office building's rooms (see buildOffice). */
 export const OFFICE = -2;
+/** The "house" number of the grocery store's room (see buildStore). */
+export const SHOP = -3;
 export const OBSTACLES = [];
 if (WORLD.street) {
   const F = front, RW = 9;
@@ -183,9 +203,8 @@ if (WORLD.street) {
   B(sec[2].x, (se.z0 + se.z1) / 2, sec[2].w, se.z1 - se.z0 - 4, 7, '#E3B5A4', '🏢 מגדל', 'tower');
   B((sec[0].x + sec[1].x) / 2, se.z1 - 5.5, sec[1].x - sec[0].x + sec[1].w, 7, 1, '#FF7B6B', '🚒 תחנת כיבוי', 'fire');
   B(x0 + 4, bot + RW + 7, 12, 8, 1, '#F2F2F2', '⛽ תחנת דלק', 'gas');
-  B(vx + RW + 9, bot + RW + 7, 14, 8, 1, '#BFE3C0', '🛒 מכולת', 'shop', 'Grocery store');
-  TOWN.grocery = TOWN.buildings[TOWN.buildings.length - 1];
-  B(vx + RW + 26, bot + RW + 7, 10, 8, 1, '#FFE0E0', '📮 דואר', 'shop');
+  buildStore(bt, vx + RW + 1, bot + RW);
+  B(vx + RW + 29, bot + RW + 7, 10, 8, 1, '#FFE0E0', '📮 דואר', 'shop');
   B(x0 - 8, F + 18, 7, 8, 1, '#F7E3C8', '', 'home');
   B(x0 - 8, hz + RW + 12, 7, 8, 1, '#E3F0D8', '', 'home');
   B(x1 + 8, F + 18, 8, 8, 1, '#DDE7F7', '', 'home');
@@ -244,6 +263,67 @@ function buildOffice(blk, road) {
     boss: { id: 'w:manager_g', model: 'manager_g', x: c + 3.3, z: z0 + 3, yaw: -Math.PI / 2 },
     meet: { x: c + 1.1, z: z0 + 3 },
     workers: [['teacher_g', 'a'], ['pilot_b', 'b'], ['builder_b', 'c'], ['dancer_g', 'e']].map(([m, k]) => ({ id: 'w:' + m, model: m, chair: 'w:chair_' + k })),
+  };
+}
+
+/**
+ * The grocery store: a shop you walk into. A cart corner at the door, the register with the
+ * cashier, and two rows of shelves (food on both sides) with a price tag over every food. Your
+ * friend takes a cart at the door, you tap a food on a shelf and it walks there and puts one in the
+ * cart, and at the register the cashier asks how much it all costs.
+ */
+function buildStore(road, X0, Z0) {
+  const W = 18, D = 12;
+  ROOMS.push({ x0: X0, x1: X0 + W, z0: Z0, z1: Z0 + D, garden: false, kind: 14, house: SHOP, shop: true, wall: '#FFF8E6' });
+  const room = ROOMS.length - 1;
+  const doorX = X0 + 3;
+  DOORS.push({ a: room, b: road, axis: 'z', c: Z0, p: doorX });
+  WINDOWS[`${room}N`] = [X0 + 9, X0 + 12.5, X0 + 16];
+  WINDOWS[`${room}E`] = Z0 + 6;
+  const box = (x0, x1, z0, z1) => OBSTACLES.push({ x0: X0 + x0, x1: X0 + x1, z0: Z0 + z0, z1: Z0 + z1 });
+  // The register: a counter along the front wall, the cashier behind it, you pay in front of it.
+  const counter = { x0: 6.5, x1: 10, z0: 1.6, z1: 2.4 };
+  box(counter.x0, counter.x1, counter.z0, counter.z1);
+  box(0.3, 1.7, 0.5, 2.7); // the carts at the door
+  // Two rows of shelves, open on both sides.
+  const rows = [{ z0: 4.6, z1: 5.4 }, { z0: 8.0, z1: 8.8 }];
+  const sx0 = 4.5, sx1 = 15.5;
+  for (const r of rows) box(sx0, sx1, r.z0, r.z1);
+  box(4.5, 15.5, 11.1, 12); // freezers along the back wall
+  const foods = (WORLD.foods && WORLD.foods.length ? WORLD.foods : DEMO_FOODS);
+  // Four shelf faces: front row (towards the door and away), back row (both sides).
+  const faces = [
+    { z: rows[0].z0, out: -1 }, { z: rows[0].z1, out: 1 },
+    { z: rows[1].z0, out: -1 }, { z: rows[1].z1, out: 1 },
+  ];
+  const slots = [];
+  let k = 0;
+  faces.forEach((f, fi) => {
+    const n = Math.floor(foods.length / 4) + (fi < foods.length % 4 ? 1 : 0);
+    const w = (sx1 - sx0) / Math.max(1, n);
+    for (let i = 0; i < n; i++, k++) {
+      const x = X0 + sx0 + w * (i + 0.5);
+      const z = Z0 + f.z;
+      slots.push({
+        food: foods[k], x, z, w, out: f.out,
+        stand: { x, z: z + f.out * 0.95 },
+        // Facing the shelf.
+        yaw: f.out < 0 ? 0 : Math.PI,
+      });
+    }
+  });
+  TOWN.store = {
+    room, x0: X0, x1: X0 + W, z0: Z0, z1: Z0 + D, cx: X0 + W / 2,
+    door: { x: doorX, z: Z0 },
+    // Just inside the door (where you take a cart), and on the pavement in front of it.
+    entry: { x: doorX, z: Z0 + 1.7 },
+    outside: { x: doorX, z: Z0 - 2 },
+    counter: { x0: X0 + counter.x0, x1: X0 + counter.x1, z0: Z0 + counter.z0, z1: Z0 + counter.z1 },
+    cashier: { id: 'g:cashier', model: 'sali_g', x: X0 + 8.6, z: Z0 + 0.9, yaw: 0 },
+    pay: { x: X0 + 8.4, z: Z0 + 3.35 },
+    shopper: { id: 'g:shopper', model: 'teacher_b', x: X0 + 12.5, z: Z0 + 10.0, yaw: Math.PI },
+    rows: rows.map((r) => ({ x0: X0 + sx0, x1: X0 + sx1, z0: Z0 + r.z0, z1: Z0 + r.z1 })),
+    slots,
   };
 }
 
@@ -368,6 +448,7 @@ export function buildWorld(scene) {
         else if (r.kind === 11) col = (x + z) % 2 ? '#E9E2D6' : '#F8F4EC';
         else if (r.kind === 12) col = pick(['#D9D3C6', '#D3CCBF']);
         else if (r.kind === 13) col = pick(['#F2C48D', '#EDBD84', '#F5CB97']);
+        else if (r.kind === 14) col = (x + z) % 2 ? '#E6EEF2' : '#FFFFFF';
         else col = pick(['#7ED957', '#74CF4E', '#86DE60', '#6FC94A']);
         floor.push([(x + 0.5) * 16, -3, (z + 0.5) * 16, 16, 3, 16, col]);
       }
@@ -475,6 +556,35 @@ export function buildWorld(scene) {
       g.position.y = WALL_H;
       scene.add(g);
       world.roofs.push({ house: OFFICE, group: g, k: 1 });
+    }
+    const S = TOWN.store;
+    if (S) {
+      const w = S.x1 - S.x0, d = S.z1 - S.z0, cx = (S.x0 + S.x1) / 2, cz = (S.z0 + S.z1) / 2;
+      const boxes = [UB(cx, 0, cz, w + 0.4, 0.3, d + 0.4, '#5CA86A'), UB(cx, 0.3, cz, w - 0.6, 0.06, d - 0.6, '#8ACB93')];
+      for (const [x, z, bw, bd] of [[cx, S.z0 - 0.1, w + 0.4, 0.2], [cx, S.z1 + 0.1, w + 0.4, 0.2], [S.x0 - 0.1, cz, 0.2, d + 0.4], [S.x1 + 0.1, cz, 0.2, d + 0.4]]) boxes.push(UB(x, 0.3, z, bw, 0.4, bd, '#3F8A4E'));
+      const g = boxesGroup(boxes, { seed: 78, jitter: 0.02 });
+      g.position.y = WALL_H;
+      scene.add(g);
+      world.roofs.push({ house: SHOP, group: g, k: 1 });
+      // Price tags over the foods, and (invisible) boxes to tap on the shelves.
+      const tags = new THREE.Group();
+      world.foodPicks = [];
+      const pickMat = new THREE.MeshBasicMaterial({ visible: false });
+      for (const sl of S.slots) {
+        if (!sl.food) continue;
+        const tag = priceTag(sl.food);
+        const k = Math.min(1, (sl.w * 0.8) / tag.scale.x);
+        tag.scale.multiplyScalar(k);
+        tag.position.set(sl.x, 1.62 + tag.scale.y / 2, sl.z + sl.out * 0.3);
+        tag.userData = { kind: 'food', id: sl.food.id };
+        tags.add(tag);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(sl.w * 0.96, 1.6, 0.55), pickMat);
+        m.position.set(sl.x, 0.8, sl.z + sl.out * 0.22);
+        m.userData = { kind: 'food', id: sl.food.id };
+        tags.add(m);
+        world.foodPicks.push(tag, m);
+      }
+      scene.add(tags);
     }
   }
 
@@ -629,6 +739,7 @@ function buildTown(floor, fence, R, pick) {
   }
   buildPark(floor, fence, R, pick);
   for (const b of TOWN.buildings) buildingBoxes(b, fence, R);
+  if (TOWN.store) storeBoxes(floor, fence);
   // Trees all around the town, so the world does not end at nothing.
   const W = HOUSE;
   for (let n = 0; n < 160; n++) {
@@ -752,18 +863,6 @@ function buildingBoxes(b, out, R) {
     const z = b.z + (face === 'S' ? hd + 0.5 : -hd - 0.5);
     for (let k = 0; k < 6; k++) out.push(UB(b.x - 1.5 + k * 0.6, 2.15, z, 0.6, 0.12, 1.0, k % 2 ? '#FFFFFF' : b.color));
   }
-  if (b === TOWN.grocery) {
-    // Crates of fruit and vegetables on both sides of the door.
-    const fruit = ['#E53935', '#FFB300', '#7CB342', '#FB8C00', '#8E24AA', '#43A047'];
-    [-2.6, -1.9, 1.9, 2.6].forEach((along, k) => {
-      const o = 0.45;
-      const [cx, cz] = face === 'S' || face === 'N'
-        ? [b.x + along, b.z + (face === 'S' ? hd + o : -hd - o)]
-        : [b.x + (face === 'E' ? hw + o : -hw - o), b.z + along];
-      out.push(UB(cx, 0, cz, 0.6, 0.45, 0.6, '#B07A45'));
-      out.push(UB(cx, 0.45, cz, 0.5, 0.12, 0.5, fruit[k % fruit.length]));
-    });
-  }
   if (b.kind === 'home') {
     for (let k = 0; k < 4; k++) out.push(UB(b.x, H + 0.3 + k * 0.35, b.z, b.w + 0.4 - k * 1.2, 0.35, b.d + 0.4 - k * 1.2, k % 2 ? '#E0645A' : '#C8544B'));
   }
@@ -778,6 +877,84 @@ function buildingBoxes(b, out, R) {
     for (const dx of [-3, 3]) out.push(UB(b.x + dx, 0, fz, 0.3, 2.6, 0.3, '#DDDDDD'), UB(b.x + dx + 0.8, 0, fz, 0.6, 1.2, 0.4, '#3FA9F5'));
   }
   b.top = H + (b.kind === 'home' ? 1.6 : b.kind === 'school' ? 2.5 : 0.3);
+}
+
+/** Inside the grocery store: the register, the carts, the shelves full of food, the freezers. */
+function storeBoxes(floor, out) {
+  const S = TOWN.store;
+  const C = S.counter;
+  const ccx = (C.x0 + C.x1) / 2, ccz = (C.z0 + C.z1) / 2, cw = C.x1 - C.x0, cd = C.z1 - C.z0;
+  out.push(UB(ccx, 0, ccz, cw, 0.92, cd, '#8E6CFF'), UB(ccx, 0.92, ccz, cw + 0.1, 0.06, cd + 0.1, '#FFFFFF'));
+  out.push(UB(ccx + 0.6, 0.98, ccz, cw - 1.6, 0.03, cd - 0.2, '#3A3A44'));
+  // The register (with a screen facing you) at the cashier's end.
+  const rx = C.x0 + 0.6;
+  out.push(UB(rx, 0.98, ccz, 0.55, 0.22, 0.45, '#59606E'), UB(rx, 1.2, ccz + 0.05, 0.42, 0.3, 0.06, '#59606E'), UB(rx, 1.24, ccz + 0.09, 0.34, 0.22, 0.02, '#BDE7FF', 'glow'));
+  // A sign over the register.
+  out.push(UB(ccx, 2.35, ccz - 0.2, 1.6, 0.4, 0.06, '#FFD43B'), UB(ccx - 0.5, 2.75, ccz - 0.2, 0.04, 0.45, 0.04, '#59606E'), UB(ccx + 0.5, 2.75, ccz - 0.2, 0.04, 0.45, 0.04, '#59606E'));
+  // Carts by the door, one in the other.
+  for (let k = 0; k < 3; k++) cartBoxes(out, S.x0 + 1.0, S.z0 + 1.0 + k * 0.45);
+  // The shelves: a back panel down the middle, boards on both sides, and food on every board.
+  for (const r of S.rows) {
+    const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, len = r.x1 - r.x0, dd = r.z1 - r.z0;
+    out.push(UB(cx, 0, cz, len, 0.12, dd, '#59606E'), UB(cx, 0, cz, len, 1.6, 0.1, '#E8E0D0'));
+    for (const y of [0.5, 0.95]) out.push(UB(cx, y, cz, len, 0.05, dd, '#FFFFFF'));
+    out.push(UB(r.x0 + 0.05, 0, cz, 0.1, 1.6, dd, '#59606E'), UB(r.x1 - 0.05, 0, cz, 0.1, 1.6, dd, '#59606E'));
+  }
+  for (const sl of S.slots) {
+    if (!sl.food) continue;
+    const col = FOOD_COLORS[sl.food.id] || '#C0C7D1';
+    const dark = '#' + new THREE.Color(col).multiplyScalar(0.82).getHexString();
+    const n = Math.max(2, Math.floor((sl.w - 0.3) / 0.3));
+    for (const y of [0.12, 0.55, 1.0]) {
+      for (let i = 0; i < n; i++) {
+        const x = sl.x - ((n - 1) * 0.3) / 2 + i * 0.3;
+        out.push(UB(x, y, sl.z + sl.out * 0.22, 0.24, 0.24, 0.24, (i + Math.round(y * 10)) % 2 ? col : dark));
+      }
+    }
+    // A coloured strip on the shelf edge, under the food.
+    out.push(UB(sl.x, 0.47, sl.z + sl.out * 0.39, sl.w - 0.1, 0.08, 0.03, col));
+  }
+  // Freezers along the back wall.
+  const fx = (S.rows[0].x0 + S.rows[0].x1) / 2, fl = S.rows[0].x1 - S.rows[0].x0;
+  out.push(UB(fx, 0, S.z1 - 0.45, fl, 0.95, 0.85, '#DDF3FF'), UB(fx, 0.95, S.z1 - 0.45, fl - 0.1, 0.04, 0.75, '#BDE7FF', 'glow'));
+  for (let x = S.rows[0].x0 + 1; x < S.rows[0].x1; x += 1.4) out.push(UB(x, 0.99, S.z1 - 0.45, 0.6, 0.12, 0.4, ['#FF8FB1', '#8EC5FF', '#FFE28A'][Math.round(x) % 3]));
+  // A striped awning over the door, outside.
+  for (let k = 0; k < 6; k++) out.push(UB(S.door.x - 1.5 + k * 0.6, 2.4, S.z0 - 0.5, 0.6, 0.12, 1.0, k % 2 ? '#FFFFFF' : '#5CC26F'));
+}
+
+/** A shopping cart drawn with boxes (for the carts standing at the door). */
+function cartBoxes(out, x, z) {
+  out.push(UB(x, 0.42, z, 0.55, 0.38, 0.75, '#C8D0DA'), UB(x, 0.46, z, 0.47, 0.32, 0.67, '#E9EDF2'));
+  out.push(UB(x, 0.8, z - 0.42, 0.55, 0.05, 0.05, '#E53935'));
+  for (const [dx, dz] of [[-0.22, -0.3], [0.22, -0.3], [-0.22, 0.3], [0.22, 0.3]]) out.push(UB(x + dx, 0, z + dz, 0.08, 0.12, 0.08, '#3A3A44'));
+}
+
+/** The price tag over a food on the shelf: its picture, its English name and its price. */
+function priceTag(f) {
+  const c = document.createElement('canvas');
+  const ctx = c.getContext('2d');
+  c.width = 220; c.height = 150;
+  ctx.fillStyle = 'rgba(255,255,255,0.96)';
+  const r = 20;
+  ctx.beginPath();
+  ctx.moveTo(r, 0); ctx.arcTo(c.width, 0, c.width, c.height, r); ctx.arcTo(c.width, c.height, 0, c.height, r);
+  ctx.arcTo(0, c.height, 0, 0, r); ctx.arcTo(0, 0, c.width, 0, r); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#FFB300'; ctx.lineWidth = 6; ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '50px sans-serif';
+  ctx.fillText(f.emoji || '', c.width / 2, 36);
+  ctx.fillStyle = '#3A2A4D';
+  ctx.font = 'bold 36px sans-serif';
+  ctx.fillText(f.en || f.id, c.width / 2, 86, c.width - 16);
+  ctx.fillStyle = '#E8590C';
+  ctx.font = 'bold 28px sans-serif';
+  ctx.fillText(f.tag || (f.price + ' ₪'), c.width / 2, 124, c.width - 16);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false }));
+  sp.scale.set(0.7 * (c.width / c.height), 0.7, 1);
+  return sp;
 }
 
 function label(text, sub) {
@@ -839,6 +1016,13 @@ function townSigns() {
     s2.position.set((r.x0 + r.x1) / 2, 2.55, r.z0 + 0.4);
     g.add(s2);
     O.mineSign = s2;
+  }
+  const S = TOWN.store;
+  if (S) {
+    const s1 = label('🛒 מכולת', 'Grocery store');
+    s1.position.set(S.cx, WALL_H + 1.6, (S.z0 + S.z1) / 2);
+    g.add(s1);
+    S.sign = s1;
   }
   const p = ROOMS[TOWN.park];
   const sp = label('🌳 גינה ציבורית');

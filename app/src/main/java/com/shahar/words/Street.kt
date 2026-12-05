@@ -144,5 +144,8 @@ fun worldJson(): String {
     Neighbors.house?.let { houses.put(JSONObject().put("layout", it.layout).put("name", "הבית של ${it.name}")) }
     val lots = JSONArray()
     FUTURE_LOTS.forEach { lots.put(JSONObject().put("title", it.title).put("sub", "בקרוב 🚧").put("color", it.color)) }
-    return JSONObject().put("houses", houses).put("lots", lots).put("office", "💼 המשרד של ${kidName(me)}").toString()
+    // The foods on the grocery store's shelves: picture, English name, price tag.
+    val foods = JSONArray()
+    FOODS.forEach { f -> foods.put(JSONObject().put("id", f.id).put("emoji", f.emoji).put("en", f.en).put("price", f.price).put("tag", f.priceText)) }
+    return JSONObject().put("houses", houses).put("lots", lots).put("office", "💼 המשרד של ${kidName(me)}").put("foods", foods).toString()
 }
