@@ -102,6 +102,8 @@ export const STREET = WORLD.street ? ROOMS.length : -1;
  * Roads are outdoor "rooms"; where two roads meet there is an opening as wide as the road.
  */
 export const TOWN = { roads: [], lines: [], blocks: {}, buildings: [], park: -1 };
+/** The "house" number of the office building's rooms (see buildOffice). */
+export const OFFICE = -2;
 export const OBSTACLES = [];
 if (WORLD.street) {
   const F = front, RW = 9;
@@ -170,8 +172,8 @@ if (WORLD.street) {
   const cols = (blk, n) => { const w = (blk.x1 - blk.x0 - 2 - (n - 1) * 1.5) / n; return [...Array(n)].map((_, i) => ({ x: blk.x0 + 1 + w / 2 + i * (w + 1.5), w })); };
   cols(ne, 3).forEach((c, i) => B(c.x, ne.z0 + 6, c.w, 9, 1, ['#FFB86B', '#FF8FB1', '#FFE28A'][i], ['🛋️ חנות רהיטים', '🧸 חנות צעצועים', '📺 מוצרי חשמל'][i], 'shop'));
   cols(ne, 2).forEach((c, i) => B(c.x, ne.z1 - 6, c.w, 8, 1, ['#E2D3FF', '#FFD1B0'][i], ['☕ בית קפה', '🍦 גלידריה'][i], 'shop'));
-  cols(sw, 2).forEach((c, i) => B(c.x, sw.z0 + 6.5, c.w, 9, 2, ['#8EC5FF', '#9BE29B'][i], ['🔤 בית ספר לאנגלית', '➗ בית ספר לחשבון'][i], 'school'));
-  cols(sw, 2).forEach((c, i) => B(c.x, sw.z1 - 6, c.w, 8, 2, ['#FFF3A0', '#C8B6FF'][i], ['📖 בית ספר לעברית', '🔬 בית ספר למדעים'][i], 'school'));
+  buildOffice(sw, h);
+  cols(sw, 2).forEach((c, i) => B(c.x, sw.z1 - 5, c.w, 6, 2, ['#FFF3A0', '#C8B6FF'][i], ['📚 ספרייה', '🏦 בנק'][i], 'civic'));
   const sec = cols(se, 3);
   B(sec[0].x, se.z0 + 6, sec[0].w, 8, 4, '#D9D4CB', '🏢 בניין', 'tower');
   B(sec[1].x, se.z0 + 6, sec[1].w, 8, 2, '#E8F0F7', '🏥 מרפאה', 'clinic');
@@ -186,6 +188,62 @@ if (WORLD.street) {
   B(x1 + 8, F + 18, 8, 8, 1, '#DDE7F7', '', 'home');
   B(x1 + 8, hz + RW + 12, 8, 9, 2, '#F7DDE7', '', 'home');
 }
+/**
+ * The office building: where the kids' friends go to work, and work = practice. It stands in the
+ * bottom-left block of the town with its door on the cross street, and it is made of rooms like a
+ * house (you walk in): a lobby where the boss stands, a corridor, the kid's own office straight
+ * ahead (desk, computer, chair), and four more offices where other people sit at their computers.
+ * Its rooms belong to "house" OFFICE, so it has its own roof that opens when your friend goes in.
+ */
+function buildOffice(blk, road) {
+  const c = Math.round((blk.x0 + blk.x1) / 2), z0 = blk.z0;
+  const room = (name, x0, zz0, x1, zz1, kind, wall) => {
+    ROOMS.push({ x0, x1, z0: zz0, z1: zz1, garden: false, kind, house: OFFICE, office: name, wall });
+    return ROOMS.length - 1;
+  };
+  const lobby = room('lobby', c - 4, z0, c + 4, z0 + 6, 11, '#FFF3D6');
+  const A = room('a', c - 12, z0, c - 4, z0 + 6, 10, '#DCE9F7');
+  const B = room('b', c + 4, z0, c + 12, z0 + 6, 10, '#E2F4DC');
+  const hall = room('hall', c - 12, z0 + 6, c + 12, z0 + 9, 12, '#F4F1EA');
+  const C = room('c', c - 12, z0 + 9, c - 4, z0 + 15, 10, '#FBE3EC');
+  const mine = room('mine', c - 4, z0 + 9, c + 4, z0 + 15, 13, '#FFE7A8');
+  const E = room('e', c + 4, z0 + 9, c + 12, z0 + 15, 10, '#E8E0FF');
+  DOORS.push({ a: lobby, b: road, axis: 'z', c: z0, p: c });
+  for (const [r, p] of [[lobby, c], [A, c - 8], [B, c + 8]]) DOORS.push({ a: r, b: hall, axis: 'z', c: z0 + 6, p });
+  for (const [r, p] of [[C, c - 8], [mine, c], [E, c + 8]]) DOORS.push({ a: r, b: hall, axis: 'z', c: z0 + 9, p });
+  WINDOWS[`${A}N`] = [c - 10.5, c - 6]; WINDOWS[`${B}N`] = [c + 6, c + 10.5];
+  WINDOWS[`${lobby}N`] = [c - 2.6, c + 2.6];
+  WINDOWS[`${C}S`] = [c - 10, c - 6]; WINDOWS[`${mine}S`] = [c - 2, c + 2]; WINDOWS[`${E}S`] = [c + 6, c + 10];
+  WINDOWS[`${A}W`] = z0 + 3; WINDOWS[`${C}W`] = z0 + 12; WINDOWS[`${B}E`] = z0 + 3; WINDOWS[`${E}E`] = z0 + 12;
+  // Furniture: not the kid's, nobody can move it (like the things in the other kid's house).
+  const items = [];
+  const put = (id, model, x, z, rot = 0) => items.push({ id: 'w:' + id, model, gx: x, gz: z, rot, inRoom: true, locked: true, town: true });
+  // A desk with a computer on it and a chair in front of it (whoever sits faces the screen).
+  const desk = (k, x, z) => {
+    put('desk_' + k, 'desk', x, z);
+    put('pc_' + k, 'pc', x, z - 0.05);
+    put('chair_' + k, 'ochair', x, z + 1.05, 2);
+  };
+  desk('a', c - 8, z0 + 1.4); put('plant_a', 'plant', c - 11.2, z0 + 5.1); put('shelf_a', 'shelf', c - 4.5, z0 + 3, 3);
+  desk('b', c + 8, z0 + 1.4); put('cooler_b', 'cooler', c + 11.3, z0 + 5.2); put('plant_b', 'plant', c + 4.8, z0 + 5.1);
+  desk('c', c - 8, z0 + 11.4); put('shelf_c', 'shelf', c - 11.5, z0 + 12, 1); put('plant_c', 'plant', c - 4.8, z0 + 14.2);
+  desk('e', c + 8, z0 + 11.4); put('plant_e', 'plant', c + 11.2, z0 + 14.2); put('books_e', 'books', c + 8.7, z0 + 11.3);
+  desk('mine', c + 1.4, z0 + 11.5); put('plant_mine', 'plant', c - 3.2, z0 + 14.2); put('shelf_mine', 'shelf', c - 3.5, z0 + 11.6, 1);
+  put('books_mine', 'books', c + 2.15, z0 + 11.35); put('pic_mine', 'picture', c + 2.6, z0 + 9.3);
+  put('desk_boss', 'reception', c + 2.3, z0 + 3, 3); put('plant_l1', 'plant', c - 3.2, z0 + 0.9); put('plant_l2', 'plant', c + 3.2, z0 + 0.9);
+  put('cooler_l', 'cooler', c - 3.3, z0 + 4.6); put('clock_l', 'clock', c - 2, z0 + 5.8);
+  TOWN.office = {
+    lobby, hall, mine, rooms: [lobby, A, B, hall, C, mine, E],
+    x0: c - 12, x1: c + 12, z0, z1: z0 + 15, cx: c,
+    items,
+    chair: 'w:chair_mine',
+    // The boss stands behind the reception desk, facing the way in; you stop in front of the desk.
+    boss: { id: 'w:manager_g', model: 'manager_g', x: c + 3.3, z: z0 + 3, yaw: -Math.PI / 2 },
+    meet: { x: c + 1.1, z: z0 + 3 },
+    workers: [['teacher_g', 'a'], ['pilot_b', 'b'], ['builder_b', 'c'], ['dancer_g', 'e']].map(([m, k]) => ({ id: 'w:' + m, model: m, chair: 'w:chair_' + k })),
+  };
+}
+
 /** Which house a room belongs to (-1 = the street). */
 export const houseOf = (room) => (room >= 0 && ROOMS[room] ? ROOMS[room].house : -1);
 /** Everything there is (for walking). */
@@ -303,6 +361,10 @@ export function buildWorld(scene) {
         else if (r.kind === 1) col = (x + z) % 2 ? '#B8C7E0' : '#FFFFFF';
         else if (r.kind === 2) col = pick(['#D29E6C', '#C99463', '#D8A673']);
         else if (r.kind === 3) col = (x + z) % 2 ? '#CDEBFF' : '#FFFFFF';
+        else if (r.kind === 10) col = pick(['#B9C6D8', '#B3C0D2', '#BECADB']);
+        else if (r.kind === 11) col = (x + z) % 2 ? '#E9E2D6' : '#F8F4EC';
+        else if (r.kind === 12) col = pick(['#D9D3C6', '#D3CCBF']);
+        else if (r.kind === 13) col = pick(['#F2C48D', '#EDBD84', '#F5CB97']);
         else col = pick(['#7ED957', '#74CF4E', '#86DE60', '#6FC94A']);
         floor.push([(x + 0.5) * 16, -3, (z + 0.5) * 16, 16, 3, 16, col]);
       }
@@ -399,6 +461,18 @@ export function buildWorld(scene) {
       scene.add(g);
       world.roofs.push({ house: hi, group: g, k: 1 });
     });
+    const O = TOWN.office;
+    if (O) {
+      // A flat roof with a low wall around it, and the sign on top.
+      const w = O.x1 - O.x0, d = O.z1 - O.z0, cx = (O.x0 + O.x1) / 2, cz = (O.z0 + O.z1) / 2;
+      const boxes = [UB(cx, 0, cz, w + 0.4, 0.3, d + 0.4, '#8796B0'), UB(cx, 0.3, cz, w - 0.6, 0.06, d - 0.6, '#A9B6CB')];
+      for (const [x, z, bw, bd] of [[cx, O.z0 - 0.1, w + 0.4, 0.2], [cx, O.z1 + 0.1, w + 0.4, 0.2], [O.x0 - 0.1, cz, 0.2, d + 0.4], [O.x1 + 0.1, cz, 0.2, d + 0.4]]) boxes.push(UB(x, 0.3, z, bw, 0.4, bd, '#6F7E99'));
+      boxes.push(UB(cx + 6, 0.3, cz + 2, 2, 0.8, 2, '#C0C7D1'), UB(cx - 7, 0.3, cz - 3, 1.4, 0.5, 1.4, '#C0C7D1'));
+      const g = boxesGroup(boxes, { seed: 77, jitter: 0.02 });
+      g.position.y = WALL_H;
+      scene.add(g);
+      world.roofs.push({ house: OFFICE, group: g, k: 1 });
+    }
   }
 
   world.wallParent = new THREE.Group();
@@ -414,7 +488,7 @@ function buildWalls(world, colors) {
   }
   world.wallGroups = [];
   for (const w of world.walls) {
-    const col = colors[w.room] || '#FFF1DC';
+    const col = colors[w.room] || ROOMS[w.room].wall || '#FFF1DC';
     const boxes = [];
     // Pieces along the wall: [a, b] ranges in wall coordinates, y from y0 to y1.
     const pieces = [];
@@ -748,6 +822,20 @@ function townSigns() {
     const sp = label(b.sign, b.sub || (soon && !/מכולת|דואר|קפה|גלידריה/.test(b.sign) ? 'בקרוב 🚧' : null));
     sp.position.set(b.x, b.top + 1.3, b.z);
     g.add(sp);
+  }
+  const O = TOWN.office;
+  if (O) {
+    const s1 = label('💼 בניין המשרדים', 'עובדים = מתאמנים ⭐');
+    s1.position.set(O.cx, WALL_H + 1.6, (O.z0 + O.z1) / 2);
+    g.add(s1);
+    O.sign = s1;
+    // Over the kid's own office (seen when the roof is open).
+    const r = ROOMS[O.mine];
+    const s2 = label(WORLD.office || '💼 המשרד שלי');
+    s2.scale.multiplyScalar(0.7);
+    s2.position.set((r.x0 + r.x1) / 2, 2.55, r.z0 + 0.4);
+    g.add(s2);
+    O.mineSign = s2;
   }
   const p = ROOMS[TOWN.park];
   const sp = label('🌳 גינה ציבורית');

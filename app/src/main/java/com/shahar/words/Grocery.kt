@@ -447,7 +447,7 @@ fun GroceryDialog(shopperId: String, onClose: () -> Unit) {
 
 /** Left-to-right, for a sum like "5 × 4 + 15 = ?" on a Hebrew screen. */
 @Composable
-private fun CompositionLocalProviderLtr(content: @Composable () -> Unit) {
+fun CompositionLocalProviderLtr(content: @Composable () -> Unit) {
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
         content = content,
@@ -456,7 +456,7 @@ private fun CompositionLocalProviderLtr(content: @Composable () -> Unit) {
 
 /** Digits for the register. */
 @Composable
-private fun Keypad(onDigit: (String) -> Unit, onBack: () -> Unit, onOk: () -> Unit, modifier: Modifier = Modifier) {
+fun Keypad(onDigit: (String) -> Unit, onBack: () -> Unit, onOk: () -> Unit, modifier: Modifier = Modifier) {
     CompositionLocalProviderLtr {
         Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("⌫", "0", "✓")).forEach { row ->
