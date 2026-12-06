@@ -535,6 +535,9 @@ object Store {
         save()
     }
 
+    /** The house templates (from assets/house/layouts.json). */
+    fun layouts(): List<HouseLayout> = Layouts.all(appContext)
+
     fun buyLayout(l: HouseLayout): Boolean {
         if (ownsLayout(l)) return true
         if (points < l.price) return false

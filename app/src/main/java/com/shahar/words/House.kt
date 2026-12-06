@@ -95,6 +95,7 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit, onWork: (Screen) -> Unit
         // In the store: the cashier's window at the register (the shopping list is over the 3D store, below).
         if (Grocery.payFor != null) RegisterDialog { Grocery.closeRegister() }
         if (Shops.payFor != null) GoodsRegisterDialog { Shops.closeRegister() }
+        Shops.moveTo?.let { id -> MoveHouseDialog(id) { Shops.moveTo = null } }
         androidx.compose.runtime.DisposableEffect(Unit) { Shops.stop(); onDispose { Shops.stop() } }
         // Work at the office: the computer window, pay day with the boss, and off to practice.
         if (Office.computerFor != null) ComputerDialog { Office.computerFor = null }
@@ -345,34 +346,15 @@ fun ShopScreen(onBack: () -> Unit, onHouse: () -> Unit) {
                         .clickable(onClick = onHouse).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text("חפצים לבית 🏘️", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    Text("חפצים, צבעים ובתים 🏘️", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
                     Text(
-                        "רהיטים, צעצועים, עיצוב וגינה קונים בחנויות שבעיר: " + TOWN_SHOPS.joinToString(" · ") { it.title } +
+                        "חפצים לבית, צבעי קיר ובתים חדשים קונים בחנויות שבעיר: " + TOWN_SHOPS.joinToString(" · ") { it.title } +
                             ". " + Store.g("לכי", "לך") + " לשם עם הדמות, " + Store.g("שימי", "שים") + " בעגלה ו" + Store.g("שלמי", "שלם") + " בקופה 🧾",
                         fontSize = 15.sp, color = Ink,
                     )
                     Text("לבית ולעיר ←", fontSize = 15.sp, color = Purple, fontWeight = FontWeight.Bold)
                 }
             }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Text("צבעים לקיר", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink,
-                    modifier = Modifier.padding(top = 8.dp))
-            }
-            items(WALLS.filter { it.price > 0 }) { w ->
-                val owned = Store.walls.contains(w.id)
-                ShopCard("🎨", "קיר ${w.he}", "", w.price, owned, swatch = w.color) {
-                    if (Store.buyWall(w)) {
-                        Toast.makeText(ctx, "הקיר נצבע ב${w.he}! 🎨", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(ctx, Store.g("עוד קצת נקודות ותוכלי לקנות 💪", "עוד קצת נקודות ותוכל לקנות 💪"), Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Text("בתים חדשים 🏡", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink,
-                    modifier = Modifier.padding(top = 8.dp))
-            }
-            items(Layouts.all(ctx).filter { it.price > 0 }) { l -> LayoutCard(l, onDone = {}) }
         }
         Spacer(Modifier.height(8.dp))
         BigButton("לבית שלי 🏠", Purple, onClick = onHouse)

@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -53,7 +54,49 @@ val TOWN_SHOPS: List<TownShop> = run {
         TownShop("decor", "🖼️ עיצוב לבית", "Home decor", "#C8B6FF", "dancer_b", decor),
         TownShop("toys", "🧸 צעצועים ופינוקים", "Toy store", "#FF8FB1", "wizard_b", toys),
         TownShop("garden", "🌻 גינה וחיות", "Garden & pets", "#9BE38F", "ginga_g", garden),
+        // The house shop: its "things" are the house templates (and decor also sells wall paint).
+        TownShop("homes", "🏡 חנות בתים", "House shop", "#8EC5FF", "teacher_g", emptyList()),
     )
+}
+
+/**
+ * Something sold in a town shop: a thing for the house ("sofa"), wall paint ("paint:pink") or a
+ * house ("layout:villa"). [terms] is how its price is worked out at the register: (how many, price).
+ */
+data class Ware(
+    val id: String, val emoji: String, val en: String, val he: String, val price: Int,
+    val terms: List<Pair<Int, Int>>, val once: Boolean = false, val how: String = "",
+)
+
+private val LAYOUT_EN = mapOf("classic" to "classic house", "long" to "long house", "corner" to "corner house", "courtyard" to "courtyard house", "villa" to "villa")
+private val PAINT_EN = mapOf("pink" to "pink paint", "sky" to "light blue paint", "mint" to "mint paint", "lavender" to "purple paint", "cream" to "cream paint")
+
+fun wareOf(id: String): Ware? = when {
+    id.startsWith("layout:") -> Store.layouts().firstOrNull { it.id == id.removePrefix("layout:") }?.let { l ->
+        // A house costs its rooms and its garden: 4 rooms × (round price) + the garden.
+        val room = ((l.price * 0.6 / 4) / 50).roundToInt() * 50
+        val garden = l.price - 4 * room
+        Ware(id, "🏠", LAYOUT_EN[l.id] ?: l.id, l.he, l.price, if (l.price > 0) listOf(4 to room, 1 to garden) else listOf(1 to 0), once = true,
+            how = if (l.price > 0) "4 rooms × $room ₪ + garden $garden ₪" else "")
+    }
+    id.startsWith("paint:") -> WALLS.firstOrNull { it.id == id.removePrefix("paint:") }?.let { w ->
+        Ware(id, "🎨", PAINT_EN[w.id] ?: "${w.id} paint", "צבע ${w.he}", w.price, listOf(1 to w.price), once = true)
+    }
+    else -> SHOP.firstOrNull { it.id == id }?.let { Ware(it.id, it.emoji, it.en, it.he, it.price, listOf(1 to it.price)) }
+}
+
+/** Already ours (a house we bought, a free house, a paint we have): not sold again. */
+fun owned(w: Ware): Boolean = when {
+    w.id.startsWith("layout:") -> Store.layouts().firstOrNull { it.id == w.id.removePrefix("layout:") }?.let { Store.ownsLayout(it) } ?: false
+    w.id.startsWith("paint:") -> Store.walls.contains(w.id.removePrefix("paint:"))
+    else -> false
+}
+
+/** What each shop sells, by id. */
+fun waresOf(s: TownShop): List<String> = when (s.key) {
+    "homes" -> Store.layouts().map { "layout:${it.id}" }
+    "decor" -> s.items + WALLS.filter { it.price > 0 }.map { "paint:${it.id}" }
+    else -> s.items
 }
 
 /** The shops for the 3D town (sent with the world). */
@@ -61,8 +104,12 @@ fun shopsJson(): JSONArray {
     val out = JSONArray()
     TOWN_SHOPS.forEach { s ->
         val items = JSONArray()
-        s.items.mapNotNull { id -> SHOP.firstOrNull { it.id == id } }.forEach { i ->
-            items.put(JSONObject().put("id", i.id).put("emoji", i.emoji).put("en", i.en).put("he", i.he).put("price", i.price))
+        waresOf(s).mapNotNull { wareOf(it) }.forEach { w ->
+            val o = JSONObject().put("id", w.id).put("emoji", w.emoji).put("en", w.en).put("he", w.he).put("price", w.price)
+            if (w.once && owned(w)) o.put("tag", "✓ ours")
+            if (w.id.startsWith("layout:")) o.put("layout", w.id.removePrefix("layout:"))
+            if (w.id.startsWith("paint:")) WALLS.firstOrNull { it.id == w.id.removePrefix("paint:") }?.let { o.put("paint", hex(it.color)) }
+            items.put(o)
         }
         out.put(JSONObject().put("key", s.key).put("title", s.title).put("sub", s.en).put("color", s.color).put("cashier", s.cashier).put("items", items))
     }
@@ -87,7 +134,9 @@ object Shops {
     private fun buddy(id: String): Buddy? = ownedBuddies().firstOrNull { it.id == id }
     private fun ascii(s: String) = s.replace(Regex("[^\\p{ASCII}]"), "").trim()
     fun shopOf(key: String?): TownShop? = TOWN_SHOPS.firstOrNull { it.key == key }
-    fun items(): List<ShopItem> = cart.mapNotNull { id -> SHOP.firstOrNull { it.id == id } }
+    fun items(): List<Ware> = cart.mapNotNull { wareOf(it) }
+    /** A house we already have, tapped in the house shop: asks whether to move there. */
+    var moveTo by mutableStateOf<String?>(null)
     fun total(): Int = items().sumOf { it.price }
 
     /** A line for the status row under the house while shopping. */
@@ -112,7 +161,7 @@ object Shops {
         val id = openFor ?: return
         val list = JSONArray()
         cart.groupingBy { it }.eachCount().forEach { (item, n) ->
-            SHOP.firstOrNull { it.id == item }?.let { list.put(JSONObject().put("e", it.emoji).put("n", n)) }
+            wareOf(item)?.let { list.put(JSONObject().put("e", it.emoji).put("n", n)) }
         }
         HouseCam.cart(id, list.toString())
     }
@@ -143,8 +192,16 @@ object Shops {
             what.startsWith("take:") -> {
                 if (openFor == null) { openFor = id; shop = key }
                 if (openFor != id || shop != key) return
-                val item = SHOP.firstOrNull { it.id == what.removePrefix("take:") } ?: return
+                val item = wareOf(what.removePrefix("take:")) ?: return
                 when {
+                    item.once && owned(item) && item.id.startsWith("layout:") -> {
+                        friendSays(b, "This house is ours! Do you want to move here? 🏠")
+                        if (Store.layout != item.id.removePrefix("layout:")) moveTo = item.id.removePrefix("layout:")
+                    }
+                    item.once && owned(item) -> friendSays(b, "We already have this! ${item.emoji}")
+                    item.once && item.id in cart -> friendSays(b, "It's already in our cart! ${item.emoji}")
+                    item.id.startsWith("layout:") && cart.any { it.startsWith("layout:") } ->
+                        friendSays(b, "We can buy only one house! Let's pay for the house in the cart first. 🏠")
                     cart.size >= MAX -> friendSays(b, "The cart is full! Let's pay at the register. 🧾")
                     total() + item.price > Store.points ->
                         friendSays(b, "We don't have enough points for the ${item.en}. It costs ${item.price} shekels. 😕")
@@ -152,7 +209,8 @@ object Shops {
                         cart.add(item.id)
                         sendCart()
                         val n = cart.count { it == item.id }
-                        friendSays(b, (if (n > 1) "Another ${item.en}! " else "I want the ${item.en}! ") + "It costs ${item.price} shekels. ${item.emoji}")
+                        friendSays(b, (if (n > 1) "Another ${item.en}! " else "I want the ${item.en}! ") + "It costs ${item.price} shekels. ${item.emoji}" +
+                            if (item.how.isNotEmpty()) " (${item.how})" else "")
                     }
                 }
             }
@@ -185,11 +243,23 @@ object Shops {
     /** The sum is solved: pay and take the things home. False if there are not enough points. */
     fun pay(): Boolean {
         val bought = items()
-        if (!Store.buyAll(bought)) return false
-        val names = bought.distinct().joinToString(" and ") { it.en }
-        cashier("Thank you! Your new $names ${if (bought.size == 1) "is" else "are"} waiting for you at home! 🏠", true)
+        val total = bought.sumOf { it.price }
+        if (bought.isEmpty() || Store.points < total) return false
+        val names = bought.distinctBy { it.id }.joinToString(" and ") { it.en }
+        val house = bought.firstOrNull { it.id.startsWith("layout:") }
+        cashier(
+            if (house != null) "Congratulations! Welcome to your new ${house.en}! 🏠🎉"
+            else "Thank you! Your new $names ${if (bought.size == 1) "is" else "are"} waiting for you at home! 🏠",
+            true,
+        )
         cart.clear()
         sendCart()
+        // Things and paint first; the house last (moving reloads the town).
+        bought.filter { !it.id.startsWith("layout:") }.forEach { w ->
+            if (w.id.startsWith("paint:")) WALLS.firstOrNull { it.id == w.id.removePrefix("paint:") }?.let { Store.buyWall(it) }
+            else SHOP.firstOrNull { it.id == w.id }?.let { Store.buy(it) }
+        }
+        house?.let { h -> Store.layouts().firstOrNull { it.id == h.id.removePrefix("layout:") }?.let { Store.buyLayout(it) } }
         return true
     }
 
@@ -211,7 +281,8 @@ fun GoodsRegisterDialog(onClose: () -> Unit) {
     val things = Shops.items()
     val groups = things.groupBy { it.id }.values.map { it.first() to it.size }
     val total = things.sumOf { it.price }
-    val steps = remember(Shops.cart.toList()) { payStepsOf(groups.map { (i, n) -> n to i.price }).ifEmpty { listOf(PayStep("${things.firstOrNull()?.price ?: 0}", total, "זה המחיר")) } }
+    val terms = groups.flatMap { (w, n) -> if (n == 1) w.terms else listOf(n to w.price) }
+    val steps = remember(Shops.cart.toList()) { payStepsOf(terms).ifEmpty { listOf(PayStep("${things.firstOrNull()?.price ?: 0}", total, "זה המחיר")) } }
     var at by remember { mutableIntStateOf(0) }
     var typed by remember { mutableStateOf("") }
     var misses by remember { mutableIntStateOf(0) }
@@ -243,7 +314,7 @@ fun GoodsRegisterDialog(onClose: () -> Unit) {
             ) {
                 groups.forEach { (item, n) ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("${item.emoji} ${if (n > 1) "$n × " else ""}${item.en} · ${item.price} ₪", fontSize = 15.sp, color = Ink, modifier = Modifier.weight(1f))
+                        Text("${item.emoji} ${if (n > 1) "$n × " else ""}${item.en} · ${item.price} ₪" + if (item.how.isNotEmpty()) "\n   ${item.how}" else "", fontSize = 15.sp, color = Ink, modifier = Modifier.weight(1f))
                         // Before solving, a thing can still go back to its stand.
                         if (at == 0 && typed.isEmpty()) Text(
                             "✖ להחזיר", fontSize = 13.sp, color = Purple,
@@ -252,7 +323,7 @@ fun GoodsRegisterDialog(onClose: () -> Unit) {
                         )
                     }
                 }
-                val expr = groups.joinToString(" + ") { (i, n) -> if (n > 1) "$n × ${i.price}" else "${i.price}" }
+                val expr = terms.joinToString(" + ") { (n, p) -> if (n > 1) "$n × $p" else "$p" }
                 CompositionLocalProviderLtr {
                     Text("$expr = ${if (done) "$total" else "?"}", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Purple)
                 }
@@ -297,7 +368,7 @@ fun GoodsRegisterDialog(onClose: () -> Unit) {
                     Text("אין מספיק נקודות 😕 ${Store.g("החזירי", "החזר")} משהו או ${Store.g("עבדי", "עבוד")} עוד קצת", fontSize = 18.sp, color = Orange, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 } else {
                     Text("💸 −$paidTotal ₪", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Green, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                    Text("החפצים החדשים מחכים לך בבית 🏠", fontSize = 18.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                    Text(if (Shops.shop == "homes") "ברוכים הבאים לבית החדש! 🏠🎉" else "החפצים החדשים מחכים לך בבית 🏠", fontSize = 18.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                     Text("נשאר לך ⭐ ${Store.points}", fontSize = 16.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 }
                 Spacer(Modifier.weight(1f))
@@ -305,4 +376,19 @@ fun GoodsRegisterDialog(onClose: () -> Unit) {
             }
         }
     }
+}
+
+/** A house we already have, tapped in the house shop: move there? */
+@Composable
+fun MoveHouseDialog(id: String, onClose: () -> Unit) {
+    val l = Store.layouts().firstOrNull { it.id == id } ?: run { LaunchedEffect(Unit) { onClose() }; return }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("לעבור ל${l.he}? 🚚", fontWeight = FontWeight.Bold) },
+        text = { Text("החפצים והחברים עוברים איתך", fontSize = 17.sp, color = Ink) },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { onClose(); Store.moveToLayout(l.id) }) { Text("כן, לעבור ✓", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text("לא עכשיו", fontSize = 18.sp) } },
+    )
 }

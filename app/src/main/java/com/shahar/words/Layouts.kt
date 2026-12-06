@@ -104,7 +104,6 @@ fun LayoutCard(l: HouseLayout, onDone: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val owned = Store.ownsLayout(l)
     val current = Store.layoutChosen && Store.layout == l.id
-    val canBuy = !owned && Store.points >= l.price
     var confirm by remember { mutableStateOf(false) }
     if (confirm) {
         ConfirmBuyDialog(l.he, l.price, onDismiss = { confirm = false }) {
@@ -128,22 +127,20 @@ fun LayoutCard(l: HouseLayout, onDone: () -> Unit) {
         val label = when {
             current -> "✓ הבית שלי"
             owned -> if (l.price == 0) "לבחור 🏠" else "✓ שלך · לעבור"
-            else -> "⭐ ${l.price}"
+            else -> "🏡 בחנות הבתים בעיר"
         }
         Text(
             label, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-            color = if (current) Green else if (owned || canBuy) Color.White else Ink,
+            color = if (current) Green else if (owned) Color.White else Ink,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                .background(if (current) Color.Transparent else if (owned) Purple else if (canBuy) Orange else Color(0xFFEDE7F6))
+                .background(if (current) Color.Transparent else if (owned) Purple else Color(0xFFEDE7F6))
                 .clickable(enabled = !current) {
                     if (owned) {
                         Store.moveToLayout(l.id)
                         onDone()
-                    } else if (canBuy) {
-                        confirm = true
                     } else {
-                        android.widget.Toast.makeText(ctx, Store.g("עוד קצת נקודות ותוכלי לקנות 💪", "עוד קצת נקודות ותוכל לקנות 💪"), android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(ctx, "את הבית הזה קונים בחנות הבתים בעיר 🏡", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
                 .padding(vertical = 8.dp),
