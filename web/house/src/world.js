@@ -197,7 +197,7 @@ if (WORLD.street) {
   {
     const defs = WORLD.shops && WORLD.shops.length ? WORLD.shops : DEMO_SHOPS();
     const sw2 = (ne.x1 - ne.x0 - 2 - 1.5) / 2, D = 12;
-    defs.slice(0, 4).forEach((def, i) => {
+    defs.filter((d) => d.key !== 'homes').slice(0, 4).forEach((def, i) => {
       const X0 = ne.x0 + 1 + (i % 2) * (sw2 + 1.5);
       const front = i < 2;
       buildGoodsShop(front ? top : h, X0, front ? ne.z0 : ne.z1 - D, sw2, D, front ? 'N' : 'S', def, -4 - i);
@@ -212,7 +212,13 @@ if (WORLD.street) {
   B((sec[0].x + sec[1].x) / 2, se.z1 - 5.5, sec[1].x - sec[0].x + sec[1].w, 7, 1, '#FF7B6B', '🚒 תחנת כיבוי', 'fire');
   B(x0 + 4, bot + RW + 7, 12, 8, 1, '#F2F2F2', '⛽ תחנת דלק', 'gas');
   buildStore(bt, vx + RW + 1, bot + RW);
-  B(vx + RW + 29, bot + RW + 7, 10, 8, 1, '#FFE0E0', '📮 דואר', 'shop');
+  // The house shop (where you buy a new house), next to the grocery, where the post office was.
+  {
+    const defs = WORLD.shops && WORLD.shops.length ? WORLD.shops : DEMO_SHOPS();
+    const homes = defs.find((d) => d.key === 'homes');
+    const hx0 = vx + RW + 21;
+    if (homes) buildGoodsShop(bt, hx0, bot + RW, x1 - RW - 1 - hx0, 12, 'N', homes, -8);
+  }
   B(x0 - 8, F + 18, 7, 8, 1, '#F7E3C8', '', 'home');
   B(x0 - 8, hz + RW + 12, 7, 8, 1, '#E3F0D8', '', 'home');
   B(x1 + 8, F + 18, 8, 8, 1, '#DDE7F7', '', 'home');
@@ -342,6 +348,7 @@ function DEMO_SHOPS() {
     { key: 'furniture', title: '🛋️ רהיטים', sub: 'Furniture', color: '#FFB86B', items: [it('bed', '🛏️', 'bed', 300), it('sofa', '🛋️', 'sofa', 350), it('table', '🍽️', 'table', 300), it('chair', '🪑', 'chair', 120), it('armchair', '💺', 'armchair', 200), it('bathtub', '🛁', 'bathtub', 400), it('toilet', '🚽', 'toilet', 250), it('nightstand', '🗄️', 'nightstand', 150)] },
     { key: 'decor', title: '🖼️ עיצוב לבית', sub: 'Home decor', color: '#C8B6FF', items: [it('picture', '🖼️', 'picture', 140), it('clock', '🕰️', 'clock', 130), it('lamp', '💡', 'lamp', 120), it('rug_heart', '❤️', 'heart rug', 160), it('plant', '🪴', 'plant', 90), it('mirror', '🪞', 'mirror', 200)] },
     { key: 'toys', title: '🧸 צעצועים', sub: 'Toys', color: '#FF8FB1', items: [it('teddy', '🧸', 'teddy bear', 150), it('guitar', '🎸', 'guitar', 350), it('ball', '⚽', 'ball', 110), it('piano', '🎹', 'piano', 700), it('tv', '📺', 'TV', 500), it('unicorn', '🦄', 'unicorn', 900)] },
+    { key: 'homes', title: '🏡 חנות בתים', sub: 'Houses for sale', color: '#8EC5FF', items: LAYOUTS.map((l) => ({ id: 'layout:' + l.id, layout: l.id, emoji: '🏠', en: l.id, price: l.price || 0, tag: l.price ? l.price + ' ₪' : '✓ free' })) },
     { key: 'garden', title: '🌻 גינה וחיות', sub: 'Garden & pets', color: '#9BE38F', items: [it('tree', '🌳', 'tree', 400), it('flower', '🌻', 'flower', 90), it('cat', '🐱', 'cat', 600), it('dog', '🐶', 'dog', 600), it('fountain', '⛲', 'fountain', 700), it('butterfly', '🦋', 'butterfly', 120)] },
   ];
 }

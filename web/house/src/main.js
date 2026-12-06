@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { boxesGroup, boxesBounds, hashStr, rng } from './voxel.js';
 import { ITEM_MODELS, ITEM_META, SEATS } from './items.js';
 import { makeCharacter, pose, CHAR_IDS } from './chars.js';
-import { ROOMS, HOUSE, HOME, HOUSES, STREET, TOWN, OFFICE, SHOP, isShop, houseOf, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES, doorSpot } from './world.js';
+import { ROOMS, HOUSE, HOME, HOUSES, STREET, TOWN, OFFICE, SHOP, isShop, houseOf, HOUSE_CENTER, LAYOUT, LAYOUTS, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES, doorSpot } from './world.js';
 import { makeBlocker, findPath, BODY } from './nav.js';
 import { createTraffic } from './town.js';
 import { TUNES, wakeAudio, makePlayer } from './piano.js';
@@ -662,12 +662,34 @@ function startHouse() {
       const grp = new THREE.Group();
       for (const sp of G.spots) {
         const id = sp.item.id;
-        const obj = makeItem(id, 'disp:' + id);
+        if (sp.item.layout) {
+          // A house for sale: a little model of it (its rooms and walls), and its price.
+          const L = LAYOUTS.find((l) => l.id === sp.item.layout);
+          const mini = L ? miniHouse(L, sp.size * 1.25) : new THREE.Group();
+          mini.position.set(sp.x, 0.15, sp.z);
+          mini.rotation.y = (sp.rot * Math.PI) / 2;
+          grp.add(mini);
+          const tag = priceTag(sp.item);
+          tag.position.set(sp.x, 1.3, sp.z);
+          tag.userData = { kind: 'goods', id, shop: G.key };
+          grp.add(tag);
+          const m = new THREE.Mesh(new THREE.BoxGeometry(sp.size + 0.3, 1.2, sp.size + 0.3), pickMat);
+          m.position.set(sp.x, 0.6, sp.z);
+          m.userData = { kind: 'goods', id, shop: G.key };
+          grp.add(m);
+          G.picks.push(tag, m);
+          continue;
+        }
+        // Wall paint: a can of that colour (with a splash on the lid).
+        const obj = sp.item.paint
+          ? boxesGroup([[0, 0, 0, 7, 8, 7, '#C0C7D1'], [0, 1, 0, 7.2, 5, 7.2, sp.item.paint], [0, 8, 0, 6, 0.6, 6, '#8C95A3'], [1, 8.6, 1, 3, 0.4, 2, sp.item.paint], [0, 9, 0, 0.6, 3, 6.5, '#59606E']], { seed: 9 })
+          : makeItem(id, 'disp:' + id);
+        if (sp.item.paint) { itemCache[id] = { boxes: [], bounds: { w: 7.2, d: 7.2, h: 12 } }; obj.scale.setScalar(2.2); }
         obj.userData.kind = 'display';
         const b = itemCache[id].bounds;
         const meta = ITEM_META[id] || {};
         const big = Math.max(b.w, b.d) / 16;
-        const k = Math.min(1, (sp.size * 1.15) / Math.max(0.01, big));
+        const k = sp.item.paint ? 2.2 : Math.min(1, (sp.size * 1.15) / Math.max(0.01, big));
         obj.scale.setScalar(k);
         const y = meta.fly ? 0.9 : meta.wall ? 0.35 : 0.15;
         obj.position.set(sp.x, y, sp.z);
@@ -686,6 +708,25 @@ function startHouse() {
       }
       scene.add(grp);
     }
+  }
+  /** A little model of a house template: coloured floors, low walls, a door gap is not needed at this size. */
+  function miniHouse(L, size) {
+    const rs = L.rooms;
+    const x0 = Math.min(...rs.map((r) => r.x0)), x1 = Math.max(...rs.map((r) => r.x1));
+    const z0 = Math.min(...rs.map((r) => r.z0)), z1 = Math.max(...rs.map((r) => r.z1));
+    const k = size / Math.max(x1 - x0, z1 - z0);
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    const cols = ['#E8B98A', '#B8C7E0', '#D29E6C', '#CDEBFF', '#7ED957'];
+    const boxes = [];
+    rs.forEach((r, i) => {
+      const w = (r.x1 - r.x0) * k, d = (r.z1 - r.z0) * k, mx = ((r.x0 + r.x1) / 2 - cx) * k, mz = ((r.z0 + r.z1) / 2 - cz) * k;
+      boxes.push([mx * 16, 0, mz * 16, w * 16, 0.6, d * 16, cols[i] || '#FFFFFF']);
+      if (i === 4) return; // the garden has no walls
+      const t = 0.5, h = 3.5;
+      boxes.push([mx * 16, 0, (mz - d / 2) * 16 + t / 2, w * 16, h, t, '#FFF1DC'], [mx * 16, 0, (mz + d / 2) * 16 - t / 2, w * 16, h, t, '#FFF1DC']);
+      boxes.push([(mx - w / 2) * 16 + t / 2, 0, mz * 16, t, h, d * 16, '#FFF1DC'], [(mx + w / 2) * 16 - t / 2, 0, mz * 16, t, h, d * 16, '#FFF1DC']);
+    });
+    return boxesGroup(boxes, { seed: 5, jitter: 0.01 });
   }
   /** A price tag over a thing: its picture, English name and price. */
   function priceTag(it) {
@@ -707,7 +748,7 @@ function startHouse() {
     ctx.fillText(it.en || it.id, c.width / 2, 86, c.width - 16);
     ctx.fillStyle = '#E8590C';
     ctx.font = 'bold 30px sans-serif';
-    ctx.fillText(it.price + ' ₪', c.width / 2, 124, c.width - 16);
+    ctx.fillText(it.tag || it.price + ' ₪', c.width / 2, 124, c.width - 16);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false }));
