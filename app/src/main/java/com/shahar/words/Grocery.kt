@@ -392,31 +392,8 @@ object Grocery {
      * The register's sum as small steps: first every "how many × price", then adding up one by one.
      * For Tomer (2nd grade) adding a number that is not round goes in two steps (tens, then ones).
      */
-    fun paySteps(m: Meal): List<PayStep> {
-        val young = Store.isTomer
-        val out = mutableListOf<PayStep>()
-        val terms = m.want.map { id ->
-            val q = m.qtyOf(id)
-            val p = foodOf(id)?.price ?: 0
-            if (q > 1) out.add(PayStep("$q × $p", q * p, if (q <= 5) "$p + ".repeat(q - 1) + "$p" else "$q פעמים $p"))
-            q * p
-        }
-        var sum = terms.firstOrNull() ?: 0
-        for (t in terms.drop(1)) {
-            if (young && t >= 10 && t % 10 != 0 && sum % 10 != 0) {
-                val tens = t / 10 * 10
-                out.add(PayStep("$sum + $tens", sum + tens, "מוסיפים $tens: ${tens / 10} עשרות"))
-                sum += tens
-                out.add(PayStep("$sum + ${t % 10}", sum + t % 10, "סופרים עוד ${t % 10}"))
-                sum += t % 10
-            } else {
-                out.add(PayStep("$sum + $t", sum + t, "קודם העשרות, אחר כך האחדות"))
-                sum += t
-            }
-        }
-        if (out.isEmpty()) out.add(PayStep(m.sum, m.total, "זה המחיר של הכול"))
-        return out
-    }
+    fun paySteps(m: Meal): List<PayStep> =
+        payStepsOf(m.want.map { id -> m.qtyOf(id) to (foodOf(id)?.price ?: 0) }).ifEmpty { listOf(PayStep(m.sum, m.total, "זה המחיר של הכול")) }
 
     fun stop() {
         Hunger.flush()
@@ -424,6 +401,34 @@ object Grocery {
         payFor = null
         alone.clear()
     }
+}
+
+/**
+ * A sum at a register as small steps: first every "how many × price", then adding up one by one.
+ * For Tomer (2nd grade) adding a number that is not round goes in two steps (tens, then ones).
+ * [terms]: (how many, price) for each thing. Empty when there is nothing to work out (one thing).
+ */
+fun payStepsOf(terms: List<Pair<Int, Int>>): List<PayStep> {
+    val young = Store.isTomer
+    val out = mutableListOf<PayStep>()
+    val sums = terms.map { (q, p) ->
+        if (q > 1) out.add(PayStep("$q × $p", q * p, if (q <= 5) "$p + ".repeat(q - 1) + "$p" else "$q פעמים $p"))
+        q * p
+    }
+    var sum = sums.firstOrNull() ?: 0
+    for (t in sums.drop(1)) {
+        if (young && t >= 10 && t % 10 != 0 && sum % 10 != 0) {
+            val tens = t / 10 * 10
+            out.add(PayStep("$sum + $tens", sum + tens, "מוסיפים $tens: ${tens / 10} עשרות"))
+            sum += tens
+            out.add(PayStep("$sum + ${t % 10}", sum + t % 10, "סופרים עוד ${t % 10}"))
+            sum += t % 10
+        } else {
+            out.add(PayStep("$sum + $t", sum + t, if (t >= 100 || sum >= 100) "קודם המאות, אחר כך העשרות" else "קודם העשרות, אחר כך האחדות"))
+            sum += t
+        }
+    }
+    return out
 }
 
 /** Runs hunger while the house screen is open. */
