@@ -94,6 +94,8 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit, onWork: (Screen) -> Unit
         HungerClock()
         // In the store: the cashier's window at the register (the shopping list is over the 3D store, below).
         if (Grocery.payFor != null) RegisterDialog { Grocery.closeRegister() }
+        if (Shops.payFor != null) GoodsRegisterDialog { Shops.closeRegister() }
+        androidx.compose.runtime.DisposableEffect(Unit) { Shops.stop(); onDispose { Shops.stop() } }
         // Work at the office: the computer window, pay day with the boss, and off to practice.
         if (Office.computerFor != null) ComputerDialog { Office.computerFor = null }
         if (Office.paydayFor != null) PaydayDialog { Office.closePayday() }
@@ -174,6 +176,20 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit, onWork: (Screen) -> Unit
                     .clickable { HouseCam.goShop(null, false) }
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             )
+            // The shops for things for the house: your friend walks there and goes in.
+            TOWN_SHOPS.forEach { s ->
+                Text(
+                    s.title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Ink,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                        .background(Color(android.graphics.Color.parseColor(s.color)))
+                        .clickable { HouseCam.goStore(s.key) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
             ownedBuddies().forEach { b ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Image(
@@ -246,7 +262,7 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit, onWork: (Screen) -> Unit
         val elsewhere = ownedBuddies().filter { it.id != Store.starter && (outside[it.id] == true || roomOf(it) != Store.room) }
         val hungryNow = ownedBuddies().filter { (Grocery.levels[it.id] ?: 0) > 0 }
         val hungerLine = Grocery.note ?: if (hungryNow.isNotEmpty()) "😋 רעבים: " + hungryNow.joinToString(", ") { it.he } + " · " + Store.g("קחי", "קח") + " מישהו למכולת 🛒" else null
-        val status = news ?: hungerLine ?: if (Neighbors.loading || (neighbour == null && Neighbors.note.isNotEmpty())) Neighbors.note else if (elsewhere.isNotEmpty()) "👀 " + elsewhere.joinToString(" · ") { "${it.he} ${if (outside[it.id] == true) "מחוץ לבית" else "ב" + ROOMS[roomOf(it)]}" } else null
+        val status = news ?: Shops.hint ?: hungerLine ?: if (Neighbors.loading || (neighbour == null && Neighbors.note.isNotEmpty())) Neighbors.note else if (elsewhere.isNotEmpty()) "👀 " + elsewhere.joinToString(" · ") { "${it.he} ${if (outside[it.id] == true) "מחוץ לבית" else "ב" + ROOMS[roomOf(it)]}" } else null
         Text(
             status ?: Store.g(
                 "הקישי על חבר ואז על מקום כדי שילך לשם (או הזיזי עם הג'ויסטיק 🕹️). גררי חפצים, הקישי לסיבוב, הקשה כפולה למחסן.",
@@ -322,20 +338,20 @@ fun ShopScreen(onBack: () -> Unit, onHouse: () -> Unit) {
                     }
                 }
             }
-            ROOMS.forEachIndexed { r, roomName ->
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text("חפצים ל$roomName", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink,
-                        modifier = Modifier.padding(top = 8.dp))
-                }
-                items(SHOP.filter { it.room == r }) { item ->
-                    val count = Store.countOf(item)
-                    ShopCard(item.emoji, item.he, item.en, item.price, false, voxName = "vox_item_${item.id}", have = count) {
-                        if (Store.buy(item)) {
-                            Toast.makeText(ctx, "קנית ${item.he}! מחכה לך ב$roomName 🏠", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(ctx, Store.g("עוד קצת נקודות ותוכלי לקנות 💪", "עוד קצת נקודות ותוכל לקנות 💪"), Toast.LENGTH_SHORT).show()
-                        }
-                    }
+            // Things for the house are bought in the shops in the town (walk in, cart, register).
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(Color.White)
+                        .clickable(onClick = onHouse).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("חפצים לבית 🏘️", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    Text(
+                        "רהיטים, צעצועים, עיצוב וגינה קונים בחנויות שבעיר: " + TOWN_SHOPS.joinToString(" · ") { it.title } +
+                            ". " + Store.g("לכי", "לך") + " לשם עם הדמות, " + Store.g("שימי", "שים") + " בעגלה ו" + Store.g("שלמי", "שלם") + " בקופה 🧾",
+                        fontSize = 15.sp, color = Ink,
+                    )
+                    Text("לבית ולעיר ←", fontSize = 15.sp, color = Purple, fontWeight = FontWeight.Bold)
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {

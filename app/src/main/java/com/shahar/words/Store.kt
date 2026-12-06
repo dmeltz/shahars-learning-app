@@ -469,6 +469,14 @@ object Store {
         return true
     }
 
+    /** Pays once for all [list] (at a town shop's register); each thing waits in its room at home. */
+    fun buyAll(list: List<ShopItem>): Boolean {
+        val total = list.sumOf { it.price }
+        if (list.isEmpty() || points < total) return false
+        list.forEach { buy(it) }
+        return true
+    }
+
     fun buyWall(w: WallColor): Boolean {
         if (walls.contains(w.id) || points < w.price) return false
         points -= w.price

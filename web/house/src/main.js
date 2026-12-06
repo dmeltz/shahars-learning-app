@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { boxesGroup, boxesBounds, hashStr, rng } from './voxel.js';
 import { ITEM_MODELS, ITEM_META, SEATS } from './items.js';
 import { makeCharacter, pose, CHAR_IDS } from './chars.js';
-import { ROOMS, HOUSE, HOME, HOUSES, STREET, TOWN, OFFICE, SHOP, houseOf, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES, doorSpot } from './world.js';
+import { ROOMS, HOUSE, HOME, HOUSES, STREET, TOWN, OFFICE, SHOP, isShop, houseOf, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES, doorSpot } from './world.js';
 import { makeBlocker, findPath, BODY } from './nav.js';
 import { createTraffic } from './town.js';
 
@@ -19,6 +19,7 @@ const fake = {
   onFocus(room) { console.log('focus', room); },
   onAtShop(id, self) { console.log('at shop', id, self); },
   onShop(id, what) { console.log('shop', id, what); },
+  onGoods(id, shop, what) { console.log('goods', id, shop, what); },
   onAte(id) { console.log('ate', id); },
   onBuddyRoom(id, room) { console.log('buddy room', id, room); },
   onHungryNo(id) { house.sayEn(id, id, "No! I'm hungry! Take me to the grocery store! 😤"); },
@@ -200,6 +201,10 @@ function startHouse() {
   const STORE = STREET >= 0 && TOWN.store ? TOWN.store : null;
   const GROCERY = STORE ? { x: STORE.pay.x, z: STORE.pay.z, door: { x: STORE.cashier.x, z: STORE.cashier.z } } : null;
   const inStore = (c) => STORE && houseOf(roomAt(c.holder.position.x, c.holder.position.z)) === SHOP;
+  // The shops for things for the house (furniture, decor, toys, garden): which one a friend is in.
+  const GOODS = STREET >= 0 ? TOWN.goods : [];
+  const goodsAt = (c) => GOODS.find((g) => g.house === houseOf(roomAt(c.holder.position.x, c.holder.position.z))) || null;
+  const goodsOf = (key) => GOODS.find((g) => g.key === key) || null;
   // The office building (work = practice): its rooms, the boss, the kid's own desk.
   const OFF = STREET >= 0 && TOWN.office ? TOWN.office : null;
   // Zoomed all the way out you see the whole town.
@@ -619,6 +624,95 @@ function startHouse() {
     if (selected !== c.id) follow = c.id;
     return true;
   }
+  /** In a shop for things: walk to a thing on its stand (the app then puts it in the cart). */
+  function goGoods(c, key, id) {
+    const G = goodsOf(key);
+    const sp = G && G.spots.find((q) => q.item.id === id);
+    if (!sp || !c || c.carrying || c.selfShop) return false;
+    c.awake = true;
+    if (!walkTo(c, sp.stand.x, sp.stand.z, { type: 'buy', shop: key, id, yaw: sp.yaw })) { ohOh(c); return false; }
+    c.stayT = 90;
+    showMarker(sp.stand);
+    if (selected !== c.id) follow = c.id;
+    return true;
+  }
+  function goGoodsPay(c, key) {
+    const G = goodsOf(key);
+    if (!G || !c) return false;
+    c.awake = true;
+    if (!walkTo(c, G.pay.x, G.pay.z, { type: 'gpay', shop: key })) { ohOh(c); return false; }
+    c.stayT = 90;
+    showMarker(G.pay);
+    if (selected !== c.id) follow = c.id;
+    return true;
+  }
+  function faceGoodsCashier(c, G) {
+    if (!G) return;
+    const k = chars.get(G.cashier.id);
+    const at = k ? k.holder.position : G.cashier;
+    c.holder.rotation.y = Math.atan2(at.x - c.holder.position.x, at.z - c.holder.position.z);
+    if (k) k.holder.rotation.y = Math.atan2(c.holder.position.x - k.holder.position.x, c.holder.position.z - k.holder.position.z);
+  }
+  /** The things on their stands in the shops, their price tags, and (invisible) boxes to tap. */
+  function buildDisplays() {
+    const pickMat = new THREE.MeshBasicMaterial({ visible: false });
+    for (const G of GOODS) {
+      G.picks = [];
+      const grp = new THREE.Group();
+      for (const sp of G.spots) {
+        const id = sp.item.id;
+        const obj = makeItem(id, 'disp:' + id);
+        obj.userData.kind = 'display';
+        const b = itemCache[id].bounds;
+        const meta = ITEM_META[id] || {};
+        const big = Math.max(b.w, b.d) / 16;
+        const k = Math.min(1, (sp.size * 1.15) / Math.max(0.01, big));
+        obj.scale.setScalar(k);
+        const y = meta.fly ? 0.9 : meta.wall ? 0.35 : 0.15;
+        obj.position.set(sp.x, y, sp.z);
+        obj.rotation.y = (sp.rot * Math.PI) / 2;
+        grp.add(obj);
+        const top = y + (b.h / 16) * k;
+        const tag = priceTag(sp.item);
+        tag.position.set(sp.x, Math.max(1.35, top + 0.45), sp.z);
+        tag.userData = { kind: 'goods', id, shop: G.key };
+        grp.add(tag);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(sp.size + 0.2, Math.max(1.2, top), sp.size + 0.2), pickMat);
+        m.position.set(sp.x, Math.max(1.2, top) / 2, sp.z);
+        m.userData = { kind: 'goods', id, shop: G.key };
+        grp.add(m);
+        G.picks.push(tag, m);
+      }
+      scene.add(grp);
+    }
+  }
+  /** A price tag over a thing: its picture, English name and price. */
+  function priceTag(it) {
+    const c = document.createElement('canvas');
+    const ctx = c.getContext('2d');
+    c.width = 240; c.height = 150;
+    ctx.fillStyle = 'rgba(255,255,255,0.96)';
+    const r = 20;
+    ctx.beginPath();
+    ctx.moveTo(r, 0); ctx.arcTo(c.width, 0, c.width, c.height, r); ctx.arcTo(c.width, c.height, 0, c.height, r);
+    ctx.arcTo(0, c.height, 0, 0, r); ctx.arcTo(0, 0, c.width, 0, r); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#8E6CFF'; ctx.lineWidth = 6; ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '48px sans-serif';
+    ctx.fillText(it.emoji || '', c.width / 2, 36);
+    ctx.fillStyle = '#3A2A4D';
+    ctx.font = 'bold 34px sans-serif';
+    ctx.fillText(it.en || it.id, c.width / 2, 86, c.width - 16);
+    ctx.fillStyle = '#E8590C';
+    ctx.font = 'bold 30px sans-serif';
+    ctx.fillText(it.price + ' ₪', c.width / 2, 124, c.width - 16);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false }));
+    sp.scale.set(0.62 * (c.width / c.height), 0.62, 1);
+    return sp;
+  }
   function faceCashier(c) {
     const k = chars.get(STORE.cashier.id);
     const at = k ? k.holder.position : STORE.cashier;
@@ -872,6 +966,8 @@ function startHouse() {
     if (task.type === 'deliver') { deliver(c, task.eaters); return; }
     if (task.type === 'take') { c.holder.rotation.y = task.yaw; c.stayT = 90; bridge.onShop(c.id, 'take:' + task.food); return; }
     if (task.type === 'pay') { faceCashier(c); c.stayT = 90; bridge.onShop(c.id, 'pay'); return; }
+    if (task.type === 'buy') { c.holder.rotation.y = task.yaw; c.stayT = 90; bridge.onGoods(c.id, task.shop, 'take:' + task.id); return; }
+    if (task.type === 'gpay') { faceGoodsCashier(c, goodsOf(task.shop)); c.stayT = 90; bridge.onGoods(c.id, task.shop, 'pay'); return; }
     if (task.type === 'boss') { atBoss(c, false); return; }
     if (task.type === 'eat') { beginEat(c); return; }
     const rec = items.get(task.id);
@@ -1075,6 +1171,7 @@ function startHouse() {
     for (const c of chars.values()) targets.push(c.holder);
     // The foods on the grocery shelves (only when you can see inside: the roof is open).
     if (world.foodPicks && STORE && insideNow === SHOP) targets.push(...world.foodPicks);
+    for (const G of GOODS) if (G.picks && insideNow === G.house) targets.push(...G.picks);
     const hits = ray.intersectObjects(targets, true);
     for (const h of hits) {
       let o = h.object;
@@ -1083,6 +1180,7 @@ function startHouse() {
       if (o.userData.kind === 'item') return { kind: 'item', id: o.userData.id, point: h.point };
       if (o.userData.kind === 'char') return { kind: 'char', id: o.userData.id, point: h.point };
       if (o.userData.kind === 'food') return { kind: 'food', id: o.userData.id, point: h.point };
+      if (o.userData.kind === 'goods') return { kind: 'goods', id: o.userData.id, shop: o.userData.shop, point: h.point };
     }
     return null;
   }
@@ -1167,6 +1265,12 @@ function startHouse() {
   }
 
   function onTap(hit, x, y) {
+    if (hit && hit.kind === 'goods') {
+      // A thing in a shop: your friend walks to it and puts it in the cart.
+      const c = controlled();
+      if (c && !c.guest) goGoods(c, hit.shop, hit.id);
+      return;
+    }
     if (hit && hit.kind === 'food') {
       // A food on the grocery shelf: your friend walks there and puts one in the cart.
       const c = controlled();
@@ -1174,6 +1278,11 @@ function startHouse() {
       return;
     }
     if (hit && hit.kind === 'char' && chars.get(hit.id) && chars.get(hit.id).guest) {
+      // A cashier: your friend (in that shop, with something in the cart) goes to the register.
+      const me = controlled();
+      if (me && STORE && hit.id === STORE.cashier.id && inStore(me) && me.cartN > 0) goPay(me);
+      const G = GOODS.find((g) => g.cashier.id === hit.id);
+      if (me && G && goodsAt(me) === G && me.cartN > 0) goGoodsPay(me, G.key);
       // Someone else's friend: says hello (and turns to the friend you are walking, if any).
       bridge.onTapBuddy(hit.id);
       return;
@@ -1191,7 +1300,7 @@ function startHouse() {
       if (!c || !p) return;
       const rec = hit && hit.kind === 'item' ? items.get(hit.id) : null;
       // Too hungry to play: it only goes where the food is.
-      if (c.hunger >= 2 && !(STORE && !rec && (houseOf(roomAt(p.x, p.z)) === SHOP || Math.hypot(p.x - STORE.door.x, p.z - STORE.door.z) < 9))) { refuse(c); return; }
+      if (c.hunger >= 2 && !(STORE && !rec && (isShop(houseOf(roomAt(p.x, p.z))) || Math.hypot(p.x - STORE.door.x, p.z - STORE.door.z) < 9))) { refuse(c); return; }
       if (rec && seatOf(rec)) { c.awake = true; c.stayT = 25; goSit(c, rec, p, false); return; }
       if (rec && mid(rec.data) === 'ball') { c.awake = true; goKick(c, rec, false); return; }
       if (roomAt(p.x, p.z) < 0) { select(null); return; }
@@ -1475,6 +1584,7 @@ function startHouse() {
     // The office's big sign stands on its roof: away while the roof is open.
     if (OFF && OFF.sign) OFF.sign.visible = inside !== OFFICE;
     if (STORE && STORE.sign) STORE.sign.visible = inside !== SHOP;
+    for (const G of GOODS) if (G.sign) G.sign.visible = inside !== G.house;
     const people = [];
     for (const c of chars.values()) people.push({ x: c.holder.position.x, z: c.holder.position.z });
     traffic.update(dt, people);
@@ -1877,6 +1987,28 @@ function startHouse() {
         if (c.cart && c.cart.visible) { setCart(c, false); bridge.onShop(c.id, 'out'); }
       }
       if (c.carrying && c.cart && c.cart.visible) setCart(c, false);
+      // The shops for things: the same (a cart at the door, no way out without paying).
+      if (!GOODS.length || c.carrying || c.selfShop) continue;
+      const G = goodsAt(c);
+      if (G && c.inGoods !== G.key) {
+        c.inGoods = G.key;
+        setCart(c, true);
+        bridge.onGoods(c.id, G.key, 'in');
+      } else if (!G && c.inGoods) {
+        const was = goodsOf(c.inGoods);
+        if (was && c.cartN > 0 && c.cart && c.cart.visible) {
+          c.holder.position.set(was.entry.x, 0, was.door.z + 0.7 * was.f);
+          c.holder.rotation.y = was.f > 0 ? 0 : Math.PI;
+          c.path = [];
+          c.goal = null;
+          c.task = null;
+          if (!(c.payT > 0)) { c.payT = 4; c.shakeT = 0.6; bridge.onGoods(c.id, was.key, 'unpaid'); }
+        } else {
+          c.inGoods = null;
+          setCart(c, false);
+          bridge.onGoods(c.id, was ? was.key : '', 'out');
+        }
+      }
     }
   }
 
@@ -1939,6 +2071,27 @@ function startHouse() {
     /** The shopper walks to a food on the shelf (from the shopping list), or to the register. */
     goShelf(id, food) { return goShelf(chars.get(id), food); },
     goPay(id) { return goPay(chars.get(id)); },
+    /** The friend you control walks into a shop for things (key: furniture, decor, toys, garden). */
+    goStore(key) {
+      const G = goodsOf(key);
+      const c = controlled();
+      if (!G || !c || c.guest) return false;
+      if (c.hunger >= 2 || c.selfShop) { refuse(c); return false; }
+      if (!walkTo(c, G.entry.x, G.entry.z, null)) { ohOh(c); return false; }
+      c.stayT = 60;
+      showMarker(G.entry);
+      follow = c.id;
+      overview = false;
+      goal.dist = Math.min(Math.max(goal.dist, 14), 18);
+      return true;
+    },
+    goodsPay(id, key) { return goGoodsPay(chars.get(id), key); },
+    /** A shop's cashier talks (English). */
+    goodsCashier(key, text, cheer) {
+      const G = goodsOf(key);
+      if (!G) return;
+      sayEn(G.cashier.id, 'Cashier', text, !!cheer);
+    },
     /** Out of the store, onto the pavement in front of it. */
     goOut(id) {
       const c = chars.get(id);
@@ -2059,7 +2212,9 @@ function startHouse() {
     ...OFF.workers.map((w) => ({ id: w.id, model: w.model, main: false, locked: true, town: true, room: OFF.lobby, chair: w.chair, spot: OFF.boss })),
   ] : [];
   // People of the grocery store: the cashier at the register, and someone shopping with a cart.
-  const STORE_FOLK = STORE ? [STORE.cashier, STORE.shopper].map((p) => ({ id: p.id, model: p.model, main: false, locked: true, town: true, room: STORE.room, spot: p, yaw: p.yaw, still: true })) : [];
+  const STORE_FOLK = (STORE ? [STORE.cashier, STORE.shopper].map((p) => ({ id: p.id, model: p.model, main: false, locked: true, town: true, room: STORE.room, spot: p, yaw: p.yaw, still: true })) : [])
+    .concat(GOODS.map((G) => ({ id: G.cashier.id, model: G.cashier.model, main: false, locked: true, town: true, room: G.room, spot: G.cashier, yaw: G.cashier.yaw, still: true })));
+  buildDisplays();
   /** Where a town person may walk next: this street, a street or park next to it. */
   function nextTownRoom(here) {
     const opts = [here];
@@ -2128,6 +2283,7 @@ function startHouse() {
     house.setState(demoState);
     window.__debug = {
       office: () => OFF && { lobby: OFF.lobby, meet: OFF.meet, rooms: OFF.rooms.map((i) => ROOMS[i]), doors: DOORS.filter((d) => OFF.rooms.includes(d.a) || OFF.rooms.includes(d.b)), tries: [[OFF.meet.x, OFF.meet.z], [OFF.cx, OFF.z0 + 1], [OFF.cx, OFF.z0 - 1], [OFF.cx, OFF.z0 + 7.5], [OFF.cx, OFF.z0 + 12]].map(([x, z]) => ({ x, z, room: roomAt(x, z), blocked: blockerFor(null).blocked(x, z), bs: blockerFor(null).blockedStatic(x, z) })) },
+      goods: () => GOODS.map((G) => ({ key: G.key, entry: G.entry, pay: G.pay, house: G.house, spots: G.spots.map((q) => ({ id: q.item.id, ...q.stand })) })),
       store: () => STORE && { entry: STORE.entry, pay: STORE.pay, room: STORE.room, slots: STORE.slots.map((q) => ({ id: q.food && q.food.id, ...q.stand })) },
       cartOf: (id) => { const c = chars.get(id); return c && c.cart ? { on: c.cart.visible, n: c.cart.userData.stuff.children.length } : null; },
       gates: () => DOORS.filter((d) => d.gate),

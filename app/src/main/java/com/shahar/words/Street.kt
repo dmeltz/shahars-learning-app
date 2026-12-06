@@ -147,5 +147,5 @@ fun worldJson(): String {
     // The foods on the grocery store's shelves: picture, English name, price tag.
     val foods = JSONArray()
     FOODS.forEach { f -> foods.put(JSONObject().put("id", f.id).put("emoji", f.emoji).put("en", f.en).put("price", f.price).put("tag", f.priceText)) }
-    return JSONObject().put("houses", houses).put("lots", lots).put("office", "💼 המשרד של ${kidName(me)}").put("foods", foods).toString()
+    return JSONObject().put("houses", houses).put("lots", lots).put("office", "💼 המשרד של ${kidName(me)}").put("foods", foods).put("shops", shopsJson()).toString()
 }
