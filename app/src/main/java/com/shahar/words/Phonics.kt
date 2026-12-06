@@ -389,6 +389,8 @@ fun PhonicsPractice(s: PStage, onHouse: () -> Unit, onExit: () -> Unit) {
 @Composable
 fun PhonicsQuestion(s: PStage, q: PQ, onDone: (Boolean) -> Unit) {
     var chosen by remember { mutableStateOf<String?>(null) }
+    // Two steps, so a slip of the finger doesn't count: tap to mark, then "בדיקה" to answer.
+    var selected by remember { mutableStateOf<String?>(null) }
     val buddy = remember(q) { randomBuddy() }
     val listen = q.kind == PKind.FIRST || q.kind == PKind.HEAR
     LaunchedEffect(Unit) { if (listen) Speaker.speak(q.item.say) }
@@ -427,8 +429,9 @@ fun PhonicsQuestion(s: PStage, q: PQ, onDone: (Boolean) -> Unit) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     pair.forEach { opt ->
                         val picked = chosen
+                        val marked = picked == null && opt == selected
                         val bg = when {
-                            picked == null -> Color.White
+                            picked == null -> if (marked) MarkBg else Color.White
                             opt == q.answer -> Green
                             opt == picked -> Red
                             else -> Color.White
@@ -440,31 +443,23 @@ fun PhonicsQuestion(s: PStage, q: PQ, onDone: (Boolean) -> Unit) {
                                 val ph = s.items.firstOrNull { it.emoji == opt }
                                 Column(
                                     Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(bg)
-                                        .border(2.dp, Purple.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
-                                        .clickable(enabled = picked == null) {
-                                            chosen = opt
-                                            Stats.picked(opt)
-                                            Speaker.speak(q.item.say)
-                                        }
+                                        .border(if (marked) 4.dp else 2.dp, if (marked) Purple else Purple.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
+                                        .clickable(enabled = picked == null) { selected = opt }
                                         .padding(vertical = 12.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Text(opt, fontSize = 48.sp, textAlign = TextAlign.Center)
                                     Text(PICTURE_MEANING[ph?.say] ?: "", fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                                        color = if (bg == Color.White) Ink else Color.White)
+                                        color = if (bg == Color.White || marked) Ink else Color.White)
                                 }
                             } else Text(
                                 if (q.kind == PKind.FIRST && s.letters) showLetters(s, opt) else opt,
                                 fontSize = if (q.kind == PKind.READ) 48.sp else 28.sp,
                                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                                color = if (bg == Color.White) Ink else Color.White,
+                                color = if (bg == Color.White || marked) Ink else Color.White,
                                 modifier = Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(bg)
-                                    .border(2.dp, Purple.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
-                                    .clickable(enabled = picked == null) {
-                                        chosen = opt
-                                        Stats.picked(opt)
-                                        Speaker.speak(q.item.say)
-                                    }
+                                    .border(if (marked) 4.dp else 2.dp, if (marked) Purple else Purple.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
+                                    .clickable(enabled = picked == null) { selected = opt }
                                     .padding(vertical = 16.dp),
                             )
                         }
@@ -472,6 +467,12 @@ fun PhonicsQuestion(s: PStage, q: PQ, onDone: (Boolean) -> Unit) {
                 }
             }
             val c = chosen
+            if (c == null) CheckButton(selected != null) {
+                val sel = selected ?: return@CheckButton
+                chosen = sel
+                Stats.picked(sel)
+                Speaker.speak(q.item.say)
+            }
             if (c != null) {
                 val ok = c == q.answer
                 val ph = q.item

@@ -73,7 +73,7 @@ private val Floor = Color(0xFFE8B98A)
 private val FloorLine = Color(0xFFD29E6C)
 
 @Composable
-fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
+fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit, onWork: (Screen) -> Unit = {}) {
     var picking by remember { mutableStateOf(false) }
     if (!Store.layoutChosen || picking) {
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -89,10 +89,16 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
         Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        TopBar("הבית שלי", onBack)
+        TopBar("הבית שלי") { Office.backAtDesk = false; onBack() }
         // Friends get hungry; the grocery store opens when you walk a friend to it.
         HungerClock()
-        Grocery.openFor?.let { id -> GroceryDialog(id) { Grocery.close() } }
+        // In the store: the cashier's window at the register (the shopping list is over the 3D store, below).
+        if (Grocery.payFor != null) RegisterDialog { Grocery.closeRegister() }
+        // Work at the office: the computer window, pay day with the boss, and off to practice.
+        if (Office.computerFor != null) ComputerDialog { Office.computerFor = null }
+        if (Office.paydayFor != null) PaydayDialog { Office.closePayday() }
+        LaunchedEffect(Office.go) { Office.go?.let { Office.go = null; onWork(it) } }
+        LaunchedEffect(Unit) { if (Office.walkOnOpen) { Office.walkOnOpen = false; HouseCam.goWork() } }
         // The other kid's house on the street: read from the cloud each time you come in.
         val me = Store.profile ?: SHAHAR
         LaunchedEffect(me) { Neighbors.load(otherKid(me)) }
@@ -147,6 +153,17 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
                 )
             }
             Text(
+                "💼 לעבודה",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF5B6B8C))
+                    .clickable { HouseCam.goWork() }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+            Text(
                 "🛒 מכולת",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
@@ -188,6 +205,8 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
         }
         // The kid's own first friend always follows them to the room they are looking at.
         fun roomOf(b: Buddy): Int = if (b.id == Store.starter) Store.room else buddyRooms[b.id] ?: Store.room
+        // Friends the kid walked out of the house (to the street, the town, the other house).
+        val outside = remember { mutableStateMapOf<String, Boolean>() }
         var news by remember { mutableStateOf<String?>(null) }
         // Every few seconds one of the friends walks over to another room.
         LaunchedEffect(Unit) {
@@ -212,16 +231,22 @@ fun HouseScreen(onBack: () -> Unit, onShop: () -> Unit) {
         }
         // A new house template means a new page: the house is drawn again in its new shape.
         // ...and when the neighbour's house arrives (or changes shape), the street is drawn again with it.
-        key(Store.layout, neighbour?.layout, neighbour?.profile) {
-            House3D(
-                Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(24.dp)).border(3.dp, Purple, RoundedCornerShape(24.dp)),
-                buddyRooms,
-            )
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            key(Store.layout, neighbour?.layout, neighbour?.profile) {
+                House3D(
+                    Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).border(3.dp, Purple, RoundedCornerShape(24.dp)),
+                    buddyRooms,
+                    onBuddyRoom = { id, room ->
+                        // The page tells where a friend really is, so the line under the house is right.
+                        if (room in ROOMS.indices) { buddyRooms[id] = room; outside.remove(id) } else outside[id] = true
+                    },
+                )
+            }
         }
-        val elsewhere = ownedBuddies().filter { roomOf(it) != Store.room }
+        val elsewhere = ownedBuddies().filter { it.id != Store.starter && (outside[it.id] == true || roomOf(it) != Store.room) }
         val hungryNow = ownedBuddies().filter { (Grocery.levels[it.id] ?: 0) > 0 }
         val hungerLine = Grocery.note ?: if (hungryNow.isNotEmpty()) "😋 רעבים: " + hungryNow.joinToString(", ") { it.he } + " · " + Store.g("קחי", "קח") + " מישהו למכולת 🛒" else null
-        val status = news ?: hungerLine ?: if (Neighbors.loading || (neighbour == null && Neighbors.note.isNotEmpty())) Neighbors.note else if (elsewhere.isNotEmpty()) "👀 " + elsewhere.joinToString(" · ") { "${it.he} ב${ROOMS[roomOf(it)]}" } else null
+        val status = news ?: hungerLine ?: if (Neighbors.loading || (neighbour == null && Neighbors.note.isNotEmpty())) Neighbors.note else if (elsewhere.isNotEmpty()) "👀 " + elsewhere.joinToString(" · ") { "${it.he} ${if (outside[it.id] == true) "מחוץ לבית" else "ב" + ROOMS[roomOf(it)]}" } else null
         Text(
             status ?: Store.g(
                 "הקישי על חבר ואז על מקום כדי שילך לשם (או הזיזי עם הג'ויסטיק 🕹️). גררי חפצים, הקישי לסיבוב, הקשה כפולה למחסן.",

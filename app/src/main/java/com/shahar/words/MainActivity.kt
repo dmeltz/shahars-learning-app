@@ -75,6 +75,9 @@ val Ink = Color(0xFF3A2A4D)
 
 enum class Screen { Home, Practice, House, Shop, Words, Settings, Who, Pick, Phonics, Prep, Parent, Science }
 
+/** The practice screens: only reached from the office computer (work), and they go back there. */
+val WORK_SCREENS = setOf(Screen.Practice, Screen.Phonics, Screen.Prep, Screen.Science)
+
 class MainActivity : ComponentActivity() {
     private var startPractice by mutableStateOf(false)
 
@@ -132,7 +135,9 @@ fun App(startPractice: Boolean, onStarted: () -> Unit) {
     var screen by rememberSaveable { mutableStateOf(if (Store.profile == null) Screen.Who else if (Store.needsStarter) Screen.Pick else Screen.Home) }
     LaunchedEffect(startPractice) {
         if (startPractice && Store.profile != null && !Store.needsStarter) {
-            screen = if (Store.prepFirst) Screen.Prep else if (Store.scienceLeads) Screen.Science else Screen.Practice
+            // Practice happens only at work: the widget and the reminder open the town and walk to the office.
+            Office.walkOnOpen = true
+            screen = Screen.House
             onStarted()
         }
     }
@@ -143,8 +148,14 @@ fun App(startPractice: Boolean, onStarted: () -> Unit) {
     }
     BackHandler(enabled = screen != Screen.Home && Store.profile != null && !Store.needsStarter) {
         if (screen == Screen.Parent) ParentArea.unlocked = false
-        screen = if (screen == Screen.Parent) Screen.Settings else Screen.Home
+        screen = if (screen == Screen.Parent) Screen.Settings else if (screen in WORK_SCREENS) Screen.House else Screen.Home
     }
+    // Practice is work: it is opened from the office computer and goes back to the office (the friend still at its desk).
+    LaunchedEffect(screen) {
+        if (screen == Screen.House && Office.atWork) { Office.atWork = false; Office.backAtDesk = true }
+        if (screen !in WORK_SCREENS && screen != Screen.House) Office.atWork = false
+    }
+    val toWork = { screen = Screen.House }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
@@ -160,8 +171,8 @@ fun App(startPractice: Boolean, onStarted: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Bg).safeDrawingPadding()) {
         when (screen) {
             Screen.Home -> HomeScreen { screen = it }
-            Screen.Practice -> PracticeScreen(onExit = { screen = Screen.Home }, onHouse = { screen = Screen.House })
-            Screen.House -> HouseScreen(onBack = { screen = Screen.Home }, onShop = { screen = Screen.Shop })
+            Screen.Practice -> PracticeScreen(onExit = toWork, onHouse = toWork)
+            Screen.House -> HouseScreen(onBack = { screen = Screen.Home }, onShop = { screen = Screen.Shop }, onWork = { screen = it })
             Screen.Shop -> ShopScreen(onBack = { screen = Screen.Home }, onHouse = { screen = Screen.House })
             Screen.Words -> WordsScreen { screen = Screen.Home }
             Screen.Settings -> SettingsScreen(onBack = { screen = Screen.Home }, onParent = { screen = Screen.Parent })
@@ -170,9 +181,9 @@ fun App(startPractice: Boolean, onStarted: () -> Unit) {
                 else SettingsScreen(onBack = { screen = Screen.Home }, onParent = { screen = Screen.Parent })
             Screen.Who -> WhoScreen { screen = if (Store.needsStarter) Screen.Pick else Screen.Home }
             Screen.Pick -> PickStarterScreen { screen = Screen.Home }
-            Screen.Phonics -> PhonicsScreen(onExit = { screen = Screen.Home }, onHouse = { screen = Screen.House })
-            Screen.Prep -> PrepScreen(onExit = { screen = Screen.Home }, onHouse = { screen = Screen.House })
-            Screen.Science -> ScienceScreen(onExit = { screen = Screen.Home }, onHouse = { screen = Screen.House })
+            Screen.Phonics -> PhonicsScreen(onExit = toWork, onHouse = toWork)
+            Screen.Prep -> PrepScreen(onExit = toWork, onHouse = toWork)
+            Screen.Science -> ScienceScreen(onExit = toWork, onHouse = toWork)
         }
         if (Store.profile != null) ReportButton(Modifier.align(Alignment.BottomEnd).padding(10.dp))
     }
@@ -204,6 +215,11 @@ fun TopBar(title: String, onBack: () -> Unit) {
         Spacer(Modifier.weight(1f))
         Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink)
         Spacer(Modifier.weight(1f))
+        // At work the points go to the salary: show it growing.
+        if (Office.atWork || Office.owed > 0) {
+            Text("💼 ${Office.owed}₪", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Orange)
+            Spacer(Modifier.width(6.dp))
+        }
         Text("⭐ ${Store.points}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
         Spacer(Modifier.width(8.dp))
     }
@@ -262,11 +278,10 @@ fun HomeScreen(go: (Screen) -> Unit) {
             StatBox("⭐ ${Store.points}", "נקודות", Orange, Modifier.weight(1f))
             StatBox("🔥 ${Store.streak}", "ימים ברצף", Red, Modifier.weight(1f))
         }
-        if (Store.isTomer) {
-            BigButton("🧠 הכנה למבחן המחוננים", Color(0xFF3F7CF5)) { go(Screen.Prep) }
-        }
-        if (Store.hasScience) {
-            BigButton("🔬 מדעים: הכנה למבחן", Color(0xFF1FA67A)) { go(Screen.Science) }
+        // Practice happens at work: the friend walks to the office building in the town.
+        BigButton("💼 יוצאים לעבודה (לתרגל)", Pink) { Office.walkOnOpen = true; go(Screen.House) }
+        if (Office.owed > 0) {
+            Text("💰 מחכה לך משכורת של ${Office.owed} ₪ אצל הבוס", fontSize = 16.sp, color = Orange, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         }
         if (Store.prepFirst) {
             Text("האנגלית בהפסקה. עכשיו מתאמנים למבחן! 🧠", fontSize = 15.sp, color = Ink, textAlign = TextAlign.Center)
@@ -279,10 +294,6 @@ fun HomeScreen(go: (Screen) -> Unit) {
                 color = Green,
                 trackColor = Color.White,
             )
-        }
-        if (!Store.prepFirst) {
-            BigButton(Store.g("בואי נתאמן! 🎯", "בוא נתאמן! 🎯"), Pink) { go(Screen.Practice) }
-            BigButton("צלילים וקריאה 🔤", Green) { go(Screen.Phonics) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             BigButton("הבית שלי 🏠", Purple, Modifier.weight(1f)) { go(Screen.House) }

@@ -202,6 +202,8 @@ object Store {
     @Synchronized
     fun choose(p: String) {
         profile = p
+        Office.atWork = false
+        Office.backAtDesk = false
         meta.edit().putString("current", p).apply()
         load(p)
         WordsWidget.updateAll(appContext)
@@ -287,6 +289,7 @@ object Store {
         if (starter.isNotEmpty() && !buddies.contains(starter)) buddies.add(0, starter)
 
         hungerOff = prefs.getBoolean("hungerOff", false)
+        Office.load(prefs.getString("work", null))
         food.clear()
         val fo = JSONObject(prefs.getString("food", "{}") ?: "{}")
         fo.keys().forEach { k -> fo.optJSONObject(k)?.let { food[k] = Meal.parse(it) } }
@@ -327,6 +330,7 @@ object Store {
             .putBoolean("englishPaused", englishPaused)
             .putBoolean("hungerOff", hungerOff)
             .putString("food", JSONObject().also { o -> food.forEach { (k, m) -> o.put(k, m.toJson()) } }.toString())
+            .putString("work", Office.toJson())
             .apply()
         WordsWidget.updateAll(appContext)
         profile?.let { Sync.changed(it) }
@@ -395,7 +399,7 @@ object Store {
     fun recordAnswer(w: Word, correct: Boolean, pts: Int) {
         val l = level(w)
         levels[w.en] = if (correct) minOf(l + 1, 5) else maxOf(l - 2, 0)
-        points = maxOf(0, points + pts)
+        if (!Office.earn(pts)) points = maxOf(0, points + pts)
         save()
         Stats.answered(w.en, correct, pts)
     }
@@ -403,7 +407,7 @@ object Store {
     fun recordPhonics(key: String, correct: Boolean, pts: Int) {
         val l = levels[key] ?: 0
         levels[key] = if (correct) minOf(l + 1, 5) else maxOf(l - 2, 0)
-        points = maxOf(0, points + pts)
+        if (!Office.earn(pts)) points = maxOf(0, points + pts)
         save()
         Stats.answered(key, correct, pts)
     }
@@ -412,7 +416,7 @@ object Store {
     fun recordPrep(key: String, correct: Boolean, delta: Int) {
         val l = levels[key] ?: 0
         levels[key] = if (correct) minOf(l + 1, 5) else maxOf(l - 2, 0)
-        points = maxOf(0, points + delta)
+        if (!Office.earn(delta)) points = maxOf(0, points + delta)
         save()
         Stats.answered(key, correct, delta)
     }
@@ -442,7 +446,8 @@ object Store {
             bonus += 30 + minOf(streak, 5) * 5
             lastPracticeDay = t
         }
-        points += bonus
+        // At work the bonus is part of the salary (paid by the boss on the way out).
+        if (!Office.bonus(bonus)) points += bonus
         save()
         Stats.close(finished = true)
         return bonus

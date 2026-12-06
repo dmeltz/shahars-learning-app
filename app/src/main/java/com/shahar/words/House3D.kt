@@ -45,7 +45,7 @@ private const val HOUSE_PAGE = "file:///android_asset/house/index.html"
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun House3D(modifier: Modifier, buddyRooms: Map<String, Int>) {
+fun House3D(modifier: Modifier, buddyRooms: Map<String, Int>, onBuddyRoom: (String, Int) -> Unit = { _, _ -> }) {
     var ready by remember { mutableStateOf(false) }
     var web by remember { mutableStateOf<WebView?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -89,6 +89,7 @@ fun House3D(modifier: Modifier, buddyRooms: Map<String, Int>) {
                             view.evaluateJavascript("window.house && house.say(${JSONObject.quote(id)}, ${JSONObject.quote(line)})", null)
                         },
                         world = worldJson(),
+                        onBuddyRoom = onBuddyRoom,
                     ),
                     "Android",
                 )
@@ -161,7 +162,9 @@ private fun houseJson(buddyRooms: Map<String, Int>, asleep: Boolean): String {
         val main = b.id == Store.starter
         buddies.put(
             JSONObject().put("id", b.id).put("main", main).put("room", if (main) Store.room else buddyRooms[b.id] ?: Store.room)
-                .put("hunger", Grocery.levels[b.id] ?: 0),
+                .put("hunger", Grocery.levels[b.id] ?: 0)
+                // Back from practice at the office: the first friend is still at its desk.
+                .put("desk", main && Office.backAtDesk),
         )
     }
     // The neighbour's house: their walls, things and friends (h = 1). The page puts them in their house
@@ -195,7 +198,14 @@ class HouseBridge(
     private val say: (String, String) -> Unit,
     /** Who lives on the street (worked out when the page was made). */
     private val world: String = "",
+    /** A friend stands in another room than the app thought (the kid walked it there); -1 = out of the house. */
+    private val onBuddyRoom: (String, Int) -> Unit = { _, _ -> },
 ) {
+    @JavascriptInterface
+    fun onBuddyRoom(id: String, room: Int) {
+        main.post { onBuddyRoom.invoke(id, room) }
+    }
+
     @JavascriptInterface
     fun world(): String = world
 
@@ -235,10 +245,22 @@ class HouseBridge(
         main.post { Grocery.arrived(id, self) }
     }
 
+    /** Inside the grocery store: "in", "take:<food>", "pay" (at the register), "out". */
+    @JavascriptInterface
+    fun onShop(id: String, what: String) {
+        main.post { Grocery.event(id, what) }
+    }
+
     /** A friend ate the food at the dining table. */
     @JavascriptInterface
     fun onAte(id: String) {
         main.post { Grocery.ate(id) }
+    }
+
+    /** At the office: "boss" / "boss-out" (met the boss coming in / going out), "desk" (sat down at its computer), "left" (got up). */
+    @JavascriptInterface
+    fun onWork(id: String, what: String) {
+        main.post { Office.event(id, what) }
     }
 
     /** A very hungry friend was asked to do something: it says no. */
@@ -250,9 +272,25 @@ class HouseBridge(
     @JavascriptInterface
     fun onTapBuddy(id: String) {
         main.post {
+            // The cashier and the other shopper in the grocery store.
+            if (id.startsWith("g:")) {
+                if (id == "g:cashier") Grocery.cashier(listOf("Hello! Fill your cart and come to me to pay! 🛒", "Fruit, vegetables, bread, milk... we have it all!", "Look at the prices on the shelves! 🏷️").random())
+                else say(id, listOf("I'm buying apples! 🍎", "Hello! I love this store! 🛒", "The bananas are very good today! 🍌").random())
+                return@post
+            }
+            // The boss and the people working at the office.
+            if (id.startsWith("w:")) {
+                val who = if (id == Office.BOSS) "" else ALL_BUDDIES.firstOrNull { it.id == id.removePrefix("w:") }?.let { "${it.he}: " } ?: ""
+                say(id, who + Office.lines(id).random())
+                return@post
+            }
             val guest = id.startsWith("o:")
             val b = ALL_BUDDIES.firstOrNull { it.id == id.removePrefix("o:").removePrefix("t:") } ?: return@post
             // A hungry friend of yours talks about food (in English).
+            // The friend carrying the food home only wants to get there and eat.
+            // Your shopper in the store: what is still missing.
+            if (!guest && Grocery.remind(b)) return@post
+            if (!guest && id == Grocery.carrier) { Grocery.speak(b, Hunger.carryLine()); return@post }
             if (!guest && !id.startsWith("t:") && (Grocery.levels[id] ?: 0) > 0) { Grocery.talk(b); return@post }
             val lines = if (id.startsWith("t:")) townLines()
                 else Neighbors.house?.takeIf { guest }?.let { visitLines(it) } ?: boniLines()
@@ -277,6 +315,22 @@ object HouseCam {
     fun goShop(id: String?, self: Boolean) = send("goShop(${if (id == null) "null" else JSONObject.quote(id)}, $self)")
     /** [shopper] carries the food home; the friends in [eaters] (a JSON list) eat it at the table. */
     fun bringHome(shopper: String, eaters: String) = send("bringHome(${JSONObject.quote(shopper)}, $eaters)")
+    /** The friend you control (or [id]) walks to work at the office building. */
+    fun goWork(id: String? = null) = send("goWork(${if (id == null) "null" else JSONObject.quote(id)})")
+    /** The boss says [text] to friend [id]; then "desk" (it goes to sit at its computer), "wait" (it waits: pay day) or "". */
+    fun boss(text: String, then: String, id: String) =
+        send("bossSays(${JSONObject.quote(text)}, ${JSONObject.quote(then)}, ${JSONObject.quote(id)})")
+    fun bossCheer(text: String) = send("bossCheer(${JSONObject.quote(text)})")
+    /** After pay day the friend goes on to where it was walking. */
+    fun resume(id: String) = send("resume(${JSONObject.quote(id)})")
+    /** In the grocery store: what is in [id]'s cart (a JSON list of {e, n}). */
+    fun cart(id: String, list: String) = send("cart(${JSONObject.quote(id)}, ${JSONObject.quote(list)})")
+    /** The shopper walks to the shelf of [food], to the register, or out of the store. */
+    fun goShelf(id: String, food: String) = send("goShelf(${JSONObject.quote(id)}, ${JSONObject.quote(food)})")
+    fun goPay(id: String) = send("goPay(${JSONObject.quote(id)})")
+    fun goOut(id: String) = send("goOut(${JSONObject.quote(id)})")
+    /** The cashier says [text] (English). */
+    fun cashier(text: String, cheer: Boolean = false) = send("cashier(${JSONObject.quote(text)}, $cheer)")
     /** A friend says an English line (its name above it). */
     fun sayEn(id: String, name: String, text: String) =
         send("sayEn(${JSONObject.quote(id)}, ${JSONObject.quote(name)}, ${JSONObject.quote(text)})")
