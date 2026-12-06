@@ -539,7 +539,7 @@ export const ITEM_META = {
 /**
  * Where a friend can sit on a piece of furniture. y: the seat's height; spots: [x, z, turn] for the
  * friend's hips (in the model's pixels), turn = which way the friend faces (0 = the front, +z).
- * kind: what the friend does there (sit, toilet, bath, bed = lie down and sleep).
+ * kind: what the friend does there (sit, toilet, bath, bed = lie down and sleep, piano = play a tune).
  */
 export const SEATS = {
   sofa: { y: 9.5, spots: [[-8.75, 0.5], [8.75, 0.5]] },
@@ -549,8 +549,8 @@ export const SEATS = {
   beanbag: { y: 8.5, spots: [[0, 1]] },
   chair: { y: 10.5, spots: [[0, 1]] },
   ochair: { y: 10.2, spots: [[0, 1]] },
-  // The piano's own bench: the friend sits on it facing the keys.
-  piano: { y: 7.5, spots: [[0, 16, Math.PI]] },
+  // The piano's own bench: the friend sits on it facing the keys, and plays.
+  piano: { y: 7.5, spots: [[0, 16, Math.PI]], kind: 'piano' },
   toilet: { y: 8.8, spots: [[0, 1.8]], kind: 'toilet' },
   bathtub: { y: 4, spots: [[-7, 0, Math.PI / 2]], kind: 'bath' },
   bed: { y: 13, spots: [[0, 9.5]], kind: 'bed' },

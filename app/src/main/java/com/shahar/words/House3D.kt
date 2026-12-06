@@ -63,6 +63,8 @@ fun House3D(modifier: Modifier, buddyRooms: Map<String, Int>, onBuddyRoom: (Stri
                 settings.allowFileAccess = true
                 settings.allowContentAccess = false
                 settings.domStorageEnabled = true
+                // The piano plays its tunes with Web Audio (started by the kid's tap anyway).
+                settings.mediaPlaybackRequiresUserGesture = false
                 setBackgroundColor(android.graphics.Color.rgb(191, 230, 255))
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
