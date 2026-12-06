@@ -16,6 +16,12 @@
   #buttons { position: fixed; left: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 8px; }
   #buttons button.on { background: #FFD43B; box-shadow: 0 0 0 3px #8E6CFF; }
   #buttons button { width: 46px; height: 46px; border-radius: 14px; border: 0; background: rgba(255,255,255,.88); font-size: 22px; box-shadow: 0 2px 5px rgba(0,0,0,.2); padding: 0; }
+  #piano { position: fixed; left: 0; right: 0; top: 6px; display: none; gap: 6px; padding: 2px 8px 4px; direction: rtl; overflow-x: auto; white-space: nowrap; touch-action: pan-x; scrollbar-width: none; }
+  #piano::-webkit-scrollbar { display: none; }
+  #piano button { flex: none; }
+  #piano button { border: 0; border-radius: 14px; padding: 7px 10px; font-size: 14px; font-weight: bold; color: #3A2A4D; background: rgba(255,255,255,.9); box-shadow: 0 2px 5px rgba(0,0,0,.2); }
+  #piano button.on { background: #FFD43B; box-shadow: 0 0 0 3px #8E6CFF; }
+  #piano button.stop { background: #FFE1E1; }
   #joy { position: fixed; right: 14px; bottom: 14px; width: 128px; height: 128px; border-radius: 50%; display: none; touch-action: none;
     background: radial-gradient(circle, rgba(255,255,255,.55) 0 55%, rgba(142,108,255,.35) 56% 100%); border: 3px solid rgba(255,255,255,.9); box-shadow: 0 2px 8px rgba(0,0,0,.2); }
   #joy .knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; pointer-events: none;

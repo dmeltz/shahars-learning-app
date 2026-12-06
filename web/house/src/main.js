@@ -5,6 +5,7 @@ import { makeCharacter, pose, CHAR_IDS } from './chars.js';
 import { ROOMS, HOUSE, HOME, HOUSES, STREET, TOWN, OFFICE, SHOP, houseOf, HOUSE_CENTER, LAYOUT, DOORS, buildWorld, updateWalls, roomAt, roomCenter, surfaceAt, snapToWall, wallOf, giftSpot, SURFACES, doorSpot } from './world.js';
 import { makeBlocker, findPath, BODY } from './nav.js';
 import { createTraffic } from './town.js';
+import { TUNES, wakeAudio, makePlayer } from './piano.js';
 
 const params = new URLSearchParams(location.search);
 const thumb = params.get('thumb');
@@ -726,6 +727,7 @@ function startHouse() {
     toilet: ['🚽 רגע, תפוס!', '🚽 אני כבר יוצא/ת...', '🚽 שקט, אני בשירותים!'],
     bath: ['🛁 בלוב בלוב!', '🛁 איזה כיף באמבטיה!', '🫧 בועות!'],
     bed: ['לילה טוב 😴', 'רק תנומה קטנה... 😴'],
+    piano: ['🎹'],
   };
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const seatOf = (rec) => SEATS[mid(rec.data)];
@@ -807,6 +809,7 @@ function startHouse() {
       bridge.onWork(c.id, 'desk');
       return;
     }
+    if (sp.kind === 'piano') { startPiano(c); return; }
     say(c.id, pick(SIT_LINES[sp.kind]), false);
   }
   function placeSeated(c, rec) {
@@ -821,6 +824,7 @@ function startHouse() {
     const rec = items.get(c.seat.id);
     const { kind, i } = c.seat;
     c.seat = null;
+    if (c.player) stopPiano(c);
     c.root.rotation.x = 0;
     if (rec && seatOf(rec)) {
       const a = approachFor(c, rec, seatSpot(rec, i));
@@ -1192,6 +1196,11 @@ function startHouse() {
       const rec = hit && hit.kind === 'item' ? items.get(hit.id) : null;
       // Too hungry to play: it only goes where the food is.
       if (c.hunger >= 2 && !(STORE && !rec && (houseOf(roomAt(p.x, p.z)) === SHOP || Math.hypot(p.x - STORE.door.x, p.z - STORE.door.z) < 9))) { refuse(c); return; }
+      if (rec && seatOf(rec) && seatOf(rec).kind === 'piano') {
+        wakeAudio();
+        // Already playing this piano: the next tune.
+        if (c.player && c.seat && c.seat.id === rec.data.id) { pianoTune(c, c.player.tune + 1); return; }
+      }
       if (rec && seatOf(rec)) { c.awake = true; c.stayT = 25; goSit(c, rec, p, false); return; }
       if (rec && mid(rec.data) === 'ball') { c.awake = true; goKick(c, rec, false); return; }
       if (roomAt(p.x, p.z) < 0) { select(null); return; }
@@ -1603,7 +1612,15 @@ function startHouse() {
           c.legL.rotation.x = c.legR.rotation.x = -1.45;
           c.armL.rotation.x = c.armR.rotation.x = -0.35;
           if (cheer) { c.armL.rotation.z = 2.5; c.armR.rotation.z = -2.5; }
-          else if (c.worker || c.atDesk) {
+          else if (c.player) {
+            // Playing: hands on the keys, one of them presses down with every note.
+            const pr = c.pressT > 0 ? c.pressT / 0.16 : 0;
+            c.armL.rotation.x = -1.2 + (c.hand === 0 ? pr * 0.25 : Math.sin(t * 3 + c.phase) * 0.04);
+            c.armR.rotation.x = -1.2 + (c.hand === 1 ? pr * 0.25 : Math.sin(t * 3 + c.phase + 2) * 0.04);
+            c.armL.rotation.z = 0.12;
+            c.armR.rotation.z = -0.12;
+            c.head.rotation.z = Math.sin(t * 2.2 + c.phase) * 0.1;
+          } else if (c.worker || c.atDesk) {
             // Typing on the keyboard.
             c.armL.rotation.x = -1.15 + Math.sin(t * 13 + c.phase) * 0.12;
             c.armR.rotation.x = -1.15 + Math.sin(t * 11 + c.phase + 1) * 0.12;
@@ -1611,6 +1628,7 @@ function startHouse() {
         }
       }
       if (c.kick) kickStep(c, dt);
+      if (c.player) pianoStep(c, dt);
       if (c.eatT > 0) eatStep(c, dt);
       if (!c.guest && !c.town) { carryCheck(c, dt); roomReport(c, dt); }
       // "Oh-oh": a little head shake.
@@ -1641,9 +1659,103 @@ function startHouse() {
       markMat.opacity = Math.min(1, markT * 1.5);
       marker.scale.setScalar(1 + (1.4 - markT) * 0.5);
     } else markMat.opacity = 0;
-    // Floating Z's above sleeping friends.
+    // Floating Z's above sleeping friends, and music notes above the piano.
     updateZz(dt);
+    updateNotes(dt);
     renderer.render(scene, camera);
+  }
+
+  // ---------- The piano: a friend sits down and plays; the kid picks the tune ----------
+  let lastTune = -1;
+  let pianoOwner = null; // the friend the tune buttons belong to
+  const pianoBox = document.createElement('div');
+  pianoBox.id = 'piano';
+  document.body.appendChild(pianoBox);
+  function startPiano(c) {
+    wakeAudio();
+    c.player = makePlayer(0);
+    c.hand = 0;
+    c.pressT = 0;
+    pianoTune(c, (lastTune + 1) % TUNES.length);
+  }
+  function stopPiano(c) {
+    c.player = null;
+    c.pressT = 0;
+    if (pianoOwner === c) {
+      pianoOwner = [...chars.values()].find((o) => o.player) || null;
+      drawPianoBox();
+    }
+  }
+  function pianoTune(c, k) {
+    c.player.setTune(k);
+    lastTune = c.player.tune;
+    const T = TUNES[c.player.tune];
+    say(c.id, `🎹 ${T.emoji} ${T.name}`, false);
+    pianoOwner = c;
+    drawPianoBox();
+  }
+  /** The tune buttons at the bottom while a friend plays (and ⏹ to stop). */
+  function drawPianoBox() {
+    const c = pianoOwner;
+    pianoBox.textContent = '';
+    pianoBox.style.display = c && c.player ? 'flex' : 'none';
+    if (!c || !c.player) return;
+    const stop = document.createElement('button');
+    stop.textContent = '⏹ די';
+    stop.className = 'stop';
+    stop.addEventListener('click', (e) => { e.stopPropagation(); standUp(c); c.stayT = 0; c.idle = 1; });
+    pianoBox.appendChild(stop);
+    TUNES.forEach((T, k) => {
+      const b = document.createElement('button');
+      b.textContent = `${T.emoji} ${T.name}`;
+      if (k === c.player.tune) b.className = 'on';
+      b.addEventListener('click', (e) => { e.stopPropagation(); wakeAudio(); if (c.player) pianoTune(c, k); });
+      pianoBox.appendChild(b);
+    });
+  }
+  function pianoStep(c, dt) {
+    if (!(c.seat && c.seat.kind === 'piano')) { stopPiano(c); return; }
+    if (c.pressT > 0) c.pressT -= dt;
+    const hits = c.player.step();
+    if (hits) {
+      c.hand = 1 - c.hand;
+      c.pressT = 0.16;
+      const rec = items.get(c.seat.id);
+      if (rec && Math.random() < 0.6) flyNote(rec);
+    }
+  }
+  const noteMats = ['🎵', '🎶', '♪'].map((e) => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const x = cv.getContext('2d');
+    x.font = '48px sans-serif';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillStyle = '#8E6CFF';
+    x.fillText(e, 32, 36);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+  });
+  const notes = [];
+  function flyNote(rec) {
+    const s = new THREE.Sprite(noteMats[Math.floor(Math.random() * noteMats.length)].clone());
+    s.scale.setScalar(0.3);
+    s.position.set(rec.x + (Math.random() - 0.5) * 1.2, 1.4, rec.z + (Math.random() - 0.5) * 0.4);
+    s.userData.life = 1.8;
+    s.userData.dx = (Math.random() - 0.5) * 0.4;
+    scene.add(s);
+    notes.push(s);
+  }
+  function updateNotes(dt) {
+    for (let i = notes.length - 1; i >= 0; i--) {
+      const s = notes[i];
+      s.userData.life -= dt;
+      s.position.y += dt * 0.6;
+      s.position.x += s.userData.dx * dt;
+      s.material.opacity = Math.max(0, Math.min(1, s.userData.life / 0.8));
+      if (s.userData.life <= 0) { scene.remove(s); s.material.dispose(); notes.splice(i, 1); }
+    }
   }
 
   // ---------- Food home: the shopper carries the bag to the dining table, and the hungry ones eat there ----------
