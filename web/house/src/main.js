@@ -406,6 +406,14 @@ function startHouse() {
     list.forEach((b, i) => {
       keep.add(b.id);
       let c = chars.get(b.id);
+      // A town person who has to change looks (the kid now owns a friend that looks like them): made again.
+      if (c && b.town && c.model !== (b.model || b.id)) {
+        if (selected === c.id) select(null);
+        charParent.remove(c.holder);
+        if (c.bubble) c.bubble.remove();
+        chars.delete(b.id);
+        c = null;
+      }
       if (!c) {
         const ch = makeCharacter(b.model || b.id);
         const holder = new THREE.Group();
@@ -416,7 +424,7 @@ function startHouse() {
         const start = b.spot ? new THREE.Vector3(b.spot.x, 0, b.spot.z) : b.main ? roomCenter(b.room).add(new THREE.Vector3(0.6, 0, 1.2)) : randomSpotIn(b.room, rng(hashStr(b.id)));
         holder.position.copy(start);
         holder.rotation.y = b.yaw != null ? b.yaw : 0.3;
-        c = { id: b.id, ...ch, holder, room: b.room, path: [], idle: 1 + Math.random() * 3, talk: null, talkT: 0, awake: false, cheerT: 0, phase: Math.random() * 10 };
+        c = { id: b.id, model: b.model || b.id, ...ch, holder, room: b.room, path: [], idle: 1 + Math.random() * 3, talk: null, talkT: 0, awake: false, cheerT: 0, phase: Math.random() * 10 };
         chars.set(b.id, c);
         // A friend that starts on top of something steps aside.
         const free = b.spot ? null : freeSpotNear(c, start.x, start.z);
@@ -459,8 +467,10 @@ function startHouse() {
     }
   }
 
+  /** A town person with a changed look is named to the app by its look: that name -> its real id. */
+  const shownAs = new Map();
   function say(id, text, cheer = true) {
-    const c = chars.get(id);
+    const c = chars.get(id) || chars.get(shownAs.get(id));
     if (!c) return;
     c.awake = true;
     c.talk = text;
@@ -470,7 +480,7 @@ function startHouse() {
   }
   /** An English line (read out loud by the app): left to right, with the friend's name above it, and it stays longer. */
   function sayEn(id, name, text, cheer = false) {
-    const c = chars.get(id);
+    const c = chars.get(id) || chars.get(shownAs.get(id));
     if (!c) return;
     c.awake = true;
     c.talk = text;
@@ -1329,7 +1339,11 @@ function startHouse() {
       const G = GOODS.find((g) => g.cashier.id === hit.id);
       if (me && G && goodsAt(me) === G && me.cartN > 0) goGoodsPay(me, G.key);
       // Someone else's friend: says hello (and turns to the friend you are walking, if any).
-      bridge.onTapBuddy(hit.id);
+      // A town person with a changed look says the name of the look it has now.
+      const g = chars.get(hit.id);
+      const shown = /^[tw]:/.test(hit.id) && !(OFF && hit.id === OFF.boss.id) && g.model && hit.id.slice(2) !== g.model ? hit.id.slice(0, 2) + g.model : hit.id;
+      if (shown !== hit.id) shownAs.set(shown, hit.id);
+      bridge.onTapBuddy(shown);
       return;
     }
     if (hit && hit.kind === 'char') {
@@ -2093,13 +2107,12 @@ function startHouse() {
     c.reportT = (c.reportT || 0) - dt;
     if (c.reportT > 0) return;
     c.reportT = 1;
-    if (c.path.length || (selected === c.id && stick.id != null)) return;
+    // Also while walking: the app then shows the room the friend is passing through. (The app moves
+    // friends to other rooms every few seconds, and one the kid walked somewhere stays where it is,
+    // so the app is told again right away; it used to wait, and showed the wrong room meanwhile.)
     const here = roomAt(c.holder.position.x, c.holder.position.z);
     const local = here >= 0 && houseOf(here) === 0 ? here - HOUSES[0].first : -1;
     if (local === c.told && (here === c.room || local < 0)) return;
-    // Told already and the app has not caught up yet: say it again only now and then.
-    if (local === c.told && (c.toldAgainT = (c.toldAgainT || 0) - 1) > 0) return;
-    c.toldAgainT = 10;
     c.told = local;
     bridge.onBuddyRoom(c.id, local);
   }
@@ -2368,6 +2381,23 @@ function startHouse() {
   const STORE_FOLK = (STORE ? [STORE.cashier, STORE.shopper].map((p) => ({ id: p.id, model: p.model, main: false, locked: true, town: true, room: STORE.room, spot: p, yaw: p.yaw, still: true })) : [])
     .concat(GOODS.map((G) => ({ id: G.cashier.id, model: G.cashier.model, main: false, locked: true, town: true, room: G.room, spot: G.cashier, yaw: G.cashier.yaw, still: true })));
   buildDisplays();
+  /**
+   * Nobody in town looks like one of the kids' own friends: a town, office or shop person who would
+   * (say a worker that looks like your Bella) gets another look, one no friend of yours has.
+   */
+  function lookAlikesAway(buddies, folk) {
+    const used = new Set(buddies.map((b) => b.model || String(b.id).replace(/^o:/, '')));
+    const taken = new Set(folk.map((p) => p.model));
+    const spare = CHAR_IDS.filter((m) => !used.has(m) && !taken.has(m));
+    return folk.map((p) => {
+      if (!used.has(p.model)) return p;
+      // Rather a person of the same kind (girl / boy), then any person, then anyone.
+      const end = p.model.slice(-2);
+      const i = [spare.findIndex((m) => m.endsWith(end)), spare.findIndex((m) => /_[gb]$/.test(m)), 0].find((k) => k >= 0);
+      const m = spare.splice(i, 1)[0];
+      return m ? { ...p, model: m } : p;
+    });
+  }
   /** Where a town person may walk next: this street, a street or park next to it. */
   function nextTownRoom(here) {
     const opts = [here];
@@ -2407,7 +2437,7 @@ function startHouse() {
         lastRoom = s.room;
       }
       syncItems(inWorld(s.items || []).concat(OFF ? OFF.items : []));
-      syncChars(inWorld(s.buddies || []).concat(TOWN_FOLK, OFFICE_FOLK, STORE_FOLK));
+      syncChars(inWorld(s.buddies || []).concat(lookAlikesAway(s.buddies || [], TOWN_FOLK.concat(OFFICE_FOLK, STORE_FOLK))));
       // The other shopper pushes a cart too.
       const sh = STORE && chars.get(STORE.shopper.id);
       if (sh && !sh.cart) { setCart(sh, true); fillCart(sh, [{ e: '🍎', n: 3 }, { e: '🥛', n: 1 }, { e: '🍞', n: 1 }]); }
@@ -2455,7 +2485,7 @@ function startHouse() {
       },
       item(id) { const r = items.get(id); return r && { x: r.x, z: r.z, rot: r.data.rot || 0, room: r.room }; },
       screen(x, z) { const v = new THREE.Vector3(x, 0, z).project(camera); return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight }; },
-      char(id) { const c = chars.get(id); return c && { x: c.holder.position.x, z: c.holder.position.z, path: c.path.length, talk: c.talkT > 0 ? c.talk : null, selected: selected === id }; },
+      char(id) { const c = chars.get(id); return c && { model: c.model, x: c.holder.position.x, z: c.holder.position.z, path: c.path.length, talk: c.talkT > 0 ? c.talk : null, selected: selected === id }; },
       chars() { return [...chars.keys()]; },
       use(id, itemId) { const c = chars.get(id), rec = items.get(itemId); if (!c || !rec) return false; return seatOf(rec) ? goSit(c, rec, null, false) : goKick(c, rec, false); },
       state(id) { const c = chars.get(id); return c && { seat: c.seat, task: c.task && c.task.type, kick: !!c.kick, x: c.holder.position.x, z: c.holder.position.z }; },
