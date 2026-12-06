@@ -101,7 +101,7 @@ export const STREET = WORLD.street ? ROOMS.length : -1;
  * practice schools, and other buildings (seen from outside only, for now).
  * Roads are outdoor "rooms"; where two roads meet there is an opening as wide as the road.
  */
-export const TOWN = { roads: [], lines: [], blocks: {}, buildings: [], park: -1 };
+export const TOWN = { roads: [], lines: [], blocks: {}, buildings: [], park: -1, goods: [] };
 /**
  * The foods of the grocery store (the app sends its list; this one is for the browser demo), and
  * the colours of their little boxes on the shelves.
@@ -193,8 +193,16 @@ if (WORLD.street) {
   const sw = { x0: x0 + RW, x1: vx, z0: hz + RW, z1: bot };
   const se = { x0: vx + RW, x1: x1 - RW, z0: hz + RW, z1: bot };
   const cols = (blk, n) => { const w = (blk.x1 - blk.x0 - 2 - (n - 1) * 1.5) / n; return [...Array(n)].map((_, i) => ({ x: blk.x0 + 1 + w / 2 + i * (w + 1.5), w })); };
-  cols(ne, 3).forEach((c, i) => B(c.x, ne.z0 + 6, c.w, 9, 1, ['#FFB86B', '#FF8FB1', '#FFE28A'][i], ['🛋️ חנות רהיטים', '🧸 חנות צעצועים', '📺 מוצרי חשמל'][i], 'shop'));
-  cols(ne, 2).forEach((c, i) => B(c.x, ne.z1 - 6, c.w, 8, 1, ['#E2D3FF', '#FFD1B0'][i], ['☕ בית קפה', '🍦 גלידריה'][i], 'shop'));
+  // The shops for things for the house: two on the top street, two on the cross street (you walk in).
+  {
+    const defs = WORLD.shops && WORLD.shops.length ? WORLD.shops : DEMO_SHOPS();
+    const sw2 = (ne.x1 - ne.x0 - 2 - 1.5) / 2, D = 12;
+    defs.slice(0, 4).forEach((def, i) => {
+      const X0 = ne.x0 + 1 + (i % 2) * (sw2 + 1.5);
+      const front = i < 2;
+      buildGoodsShop(front ? top : h, X0, front ? ne.z0 : ne.z1 - D, sw2, D, front ? 'N' : 'S', def, -4 - i);
+    });
+  }
   buildOffice(sw, h);
   cols(sw, 2).forEach((c, i) => B(c.x, sw.z1 - 5, c.w, 6, 2, ['#FFF3A0', '#C8B6FF'][i], ['📚 ספרייה', '🏦 בנק'][i], 'civic'));
   const sec = cols(se, 3);
@@ -327,6 +335,72 @@ function buildStore(road, X0, Z0) {
   };
 }
 
+/** Shops for the browser demo (the app sends the real ones, with all the shop's items). */
+function DEMO_SHOPS() {
+  const it = (id, emoji, en, price) => ({ id, emoji, en, he: en, price });
+  return [
+    { key: 'furniture', title: '🛋️ רהיטים', sub: 'Furniture', color: '#FFB86B', items: [it('bed', '🛏️', 'bed', 300), it('sofa', '🛋️', 'sofa', 350), it('table', '🍽️', 'table', 300), it('chair', '🪑', 'chair', 120), it('armchair', '💺', 'armchair', 200), it('bathtub', '🛁', 'bathtub', 400), it('toilet', '🚽', 'toilet', 250), it('nightstand', '🗄️', 'nightstand', 150)] },
+    { key: 'decor', title: '🖼️ עיצוב לבית', sub: 'Home decor', color: '#C8B6FF', items: [it('picture', '🖼️', 'picture', 140), it('clock', '🕰️', 'clock', 130), it('lamp', '💡', 'lamp', 120), it('rug_heart', '❤️', 'heart rug', 160), it('plant', '🪴', 'plant', 90), it('mirror', '🪞', 'mirror', 200)] },
+    { key: 'toys', title: '🧸 צעצועים', sub: 'Toys', color: '#FF8FB1', items: [it('teddy', '🧸', 'teddy bear', 150), it('guitar', '🎸', 'guitar', 350), it('ball', '⚽', 'ball', 110), it('piano', '🎹', 'piano', 700), it('tv', '📺', 'TV', 500), it('unicorn', '🦄', 'unicorn', 900)] },
+    { key: 'garden', title: '🌻 גינה וחיות', sub: 'Garden & pets', color: '#9BE38F', items: [it('tree', '🌳', 'tree', 400), it('flower', '🌻', 'flower', 90), it('cat', '🐱', 'cat', 600), it('dog', '🐶', 'dog', 600), it('fountain', '⛲', 'fountain', 700), it('butterfly', '🦋', 'butterfly', 120)] },
+  ];
+}
+/** The "house" numbers of the shops for things: -4, -5, -6, -7 (the grocery is SHOP = -3). */
+export const isShop = (house) => house <= SHOP;
+/**
+ * A shop for things for the house. Like the grocery: you walk in, a cart waits at the door, the
+ * cashier stands behind the register. The things stand on low white stands in rows, each with its
+ * price tag; tap one and your friend walks there and puts it in the cart. face: the side of the door
+ * (N = on the street above it, S = on the street below it); everything inside is laid out from the door.
+ */
+function buildGoodsShop(road, X0, Z0, W, D, face, def, house) {
+  ROOMS.push({ x0: X0, x1: X0 + W, z0: Z0, z1: Z0 + D, garden: false, kind: 15, house, shop: true, wall: def.wall || '#FFF6FB' });
+  const room = ROOMS.length - 1;
+  const f = face === 'N' ? 1 : -1;
+  const wz = face === 'N' ? Z0 : Z0 + D; // the front wall
+  const X = (lx) => X0 + lx, Z = (lz) => wz + f * lz;
+  const P = (lx, lz) => ({ x: X(lx), z: Z(lz) });
+  const yaw = (y) => (f > 0 ? y : Math.PI - y);
+  const box = (x0, x1, z0, z1) => OBSTACLES.push({ x0: X(x0), x1: X(x1), z0: Math.min(Z(z0), Z(z1)), z1: Math.max(Z(z0), Z(z1)) });
+  const doorX = X0 + 3;
+  DOORS.push({ a: room, b: road, axis: 'z', c: wz, p: doorX });
+  WINDOWS[`${room}${face}`] = [X0 + 9, X0 + 12.5];
+  WINDOWS[`${room}E`] = Z0 + D / 2;
+  const counter = { x0: 6.5, x1: 10, z0: 1.6, z1: 2.4 };
+  box(counter.x0, counter.x1, counter.z0, counter.z1);
+  box(0.3, 1.7, 0.5, 2.7);
+  const items = def.items || [];
+  const rowsZ = [4.6, 7.6, 10.4];
+  const cols = Math.max(1, Math.ceil(items.length / rowsZ.length));
+  const ax0 = 3.6, ax1 = W - 1.6;
+  const w = (ax1 - ax0) / cols;
+  const size = Math.min(1.5, w - 0.45);
+  const spots = items.map((item, k) => {
+    const r = Math.floor(k / cols), c = k % cols;
+    const lx = ax0 + w * (c + 0.5), lz = rowsZ[r];
+    box(lx - size / 2, lx + size / 2, lz - size / 2, lz + size / 2);
+    return {
+      item, ...P(lx, lz), w, size,
+      stand: P(lx, lz - size / 2 - 0.75),
+      // The friend faces the stand; the thing on it faces the friend.
+      yaw: yaw(0), rot: f > 0 ? 2 : 0,
+    };
+  });
+  const shop = {
+    key: def.key, title: def.title, sub: def.sub, color: def.color || '#FFB86B', house, room, face, f,
+    x0: X0, x1: X0 + W, z0: Z0, z1: Z0 + D, cx: X0 + W / 2,
+    door: { x: doorX, z: wz },
+    entry: P(3, 1.7),
+    outside: P(3, -2),
+    counter: { x0: X(counter.x0), x1: X(counter.x1), z0: Math.min(Z(counter.z0), Z(counter.z1)), z1: Math.max(Z(counter.z0), Z(counter.z1)) },
+    cashier: { id: 's:' + def.key, model: def.cashier || 'manager_b', ...P(8.6, 0.9), yaw: yaw(0) },
+    pay: P(8.4, 3.35),
+    carts: [0, 1, 2].map((k) => P(1.0, 1.0 + k * 0.45)),
+    spots,
+  };
+  TOWN.goods.push(shop);
+}
+
 /** Which house a room belongs to (-1 = the street). */
 export const houseOf = (room) => (room >= 0 && ROOMS[room] ? ROOMS[room].house : -1);
 /** Everything there is (for walking). */
@@ -449,6 +523,7 @@ export function buildWorld(scene) {
         else if (r.kind === 12) col = pick(['#D9D3C6', '#D3CCBF']);
         else if (r.kind === 13) col = pick(['#F2C48D', '#EDBD84', '#F5CB97']);
         else if (r.kind === 14) col = (x + z) % 2 ? '#E6EEF2' : '#FFFFFF';
+        else if (r.kind === 15) col = pick(['#E9D5B5', '#E3CDAB', '#EEDCBE']);
         else col = pick(['#7ED957', '#74CF4E', '#86DE60', '#6FC94A']);
         floor.push([(x + 0.5) * 16, -3, (z + 0.5) * 16, 16, 3, 16, col]);
       }
@@ -585,6 +660,16 @@ export function buildWorld(scene) {
         world.foodPicks.push(tag, m);
       }
       scene.add(tags);
+    }
+    for (const G of TOWN.goods) {
+      const w = G.x1 - G.x0, d = G.z1 - G.z0, cx = (G.x0 + G.x1) / 2, cz = (G.z0 + G.z1) / 2;
+      const dark = '#' + new THREE.Color(G.color).multiplyScalar(0.75).getHexString();
+      const boxes = [UB(cx, 0, cz, w + 0.4, 0.3, d + 0.4, dark), UB(cx, 0.3, cz, w - 0.6, 0.06, d - 0.6, G.color)];
+      for (const [x, z, bw, bd] of [[cx, G.z0 - 0.1, w + 0.4, 0.2], [cx, G.z1 + 0.1, w + 0.4, 0.2], [G.x0 - 0.1, cz, 0.2, d + 0.4], [G.x1 + 0.1, cz, 0.2, d + 0.4]]) boxes.push(UB(x, 0.3, z, bw, 0.4, bd, dark));
+      const g = boxesGroup(boxes, { seed: 80 + G.house, jitter: 0.02 });
+      g.position.y = WALL_H;
+      scene.add(g);
+      world.roofs.push({ house: G.house, group: g, k: 1 });
     }
   }
 
@@ -740,6 +825,7 @@ function buildTown(floor, fence, R, pick) {
   buildPark(floor, fence, R, pick);
   for (const b of TOWN.buildings) buildingBoxes(b, fence, R);
   if (TOWN.store) storeBoxes(floor, fence);
+  for (const S of TOWN.goods) goodsBoxes(fence, S);
   // Trees all around the town, so the world does not end at nothing.
   const W = HOUSE;
   for (let n = 0; n < 160; n++) {
@@ -922,6 +1008,21 @@ function storeBoxes(floor, out) {
   for (let k = 0; k < 6; k++) out.push(UB(S.door.x - 1.5 + k * 0.6, 2.4, S.z0 - 0.5, 0.6, 0.12, 1.0, k % 2 ? '#FFFFFF' : '#5CC26F'));
 }
 
+/** Inside a shop for things: the register, carts at the door, the white stands, an awning outside. */
+function goodsBoxes(out, S) {
+  const C = S.counter, f = S.f;
+  const ccx = (C.x0 + C.x1) / 2, ccz = (C.z0 + C.z1) / 2, cw = C.x1 - C.x0, cd = C.z1 - C.z0;
+  out.push(UB(ccx, 0, ccz, cw, 0.92, cd, S.color), UB(ccx, 0.92, ccz, cw + 0.1, 0.06, cd + 0.1, '#FFFFFF'));
+  const rx = C.x0 + 0.6;
+  out.push(UB(rx, 0.98, ccz, 0.55, 0.22, 0.45, '#59606E'), UB(rx, 1.2, ccz + 0.05 * f, 0.42, 0.3, 0.06, '#59606E'), UB(rx, 1.24, ccz + 0.09 * f, 0.34, 0.22, 0.02, '#BDE7FF', 'glow'));
+  out.push(UB(ccx, 2.35, ccz - 0.2 * f, 1.6, 0.4, 0.06, '#FFD43B'));
+  for (const p of S.carts) cartBoxes(out, p.x, p.z);
+  for (const sp of S.spots) {
+    out.push(UB(sp.x, 0, sp.z, sp.size, 0.15, sp.size, '#FFFFFF'), UB(sp.x, 0, sp.z, sp.size + 0.06, 0.05, sp.size + 0.06, S.color));
+  }
+  for (let k = 0; k < 6; k++) out.push(UB(S.door.x - 1.5 + k * 0.6, 2.4, S.door.z - 0.5 * f, 0.6, 0.12, 1.0, k % 2 ? '#FFFFFF' : S.color));
+}
+
 /** A shopping cart drawn with boxes (for the carts standing at the door). */
 function cartBoxes(out, x, z) {
   out.push(UB(x, 0.42, z, 0.55, 0.38, 0.75, '#C8D0DA'), UB(x, 0.46, z, 0.47, 0.32, 0.67, '#E9EDF2'));
@@ -1023,6 +1124,12 @@ function townSigns() {
     s1.position.set(S.cx, WALL_H + 1.6, (S.z0 + S.z1) / 2);
     g.add(s1);
     S.sign = s1;
+  }
+  for (const G of TOWN.goods) {
+    const s1 = label(G.title, G.sub);
+    s1.position.set(G.cx, WALL_H + 1.6, (G.z0 + G.z1) / 2);
+    g.add(s1);
+    G.sign = s1;
   }
   const p = ROOMS[TOWN.park];
   const sp = label('🌳 גינה ציבורית');
