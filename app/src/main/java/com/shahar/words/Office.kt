@@ -72,6 +72,11 @@ object Office {
     var sciTopic by mutableStateOf<SciTopic?>(null)
     /** The science screen opens straight into this area (the boss's topic), once. */
     var sciStart: String? = null
+    /** Tomer's focus in today's job: a sounds stage id or a prep area name, the one he knows least when the job was given. */
+    var focus by mutableStateOf<String?>(null)
+    /** The sounds / prep screen opens straight into this (the boss's focus), once. */
+    private var start: String? = null
+    fun takeStart(): String? = start.also { start = null }
     /** Jobs done today (practice opened for them at the office computer). */
     private val doneToday = mutableStateListOf<String>()
 
@@ -103,13 +108,14 @@ object Office {
             .put("task", task?.name ?: "")
             .put("taskDay", taskDay)
             .put("sciTopic", sciTopic?.name ?: "")
+            .put("focus", focus ?: "")
             .put("done", JSONArray(doneToday.toList()))
             .toString()
     }
 
     fun load(s: String?) {
         answers.clear(); bonuses.clear(); doneToday.clear()
-        task = null; taskDay = -1L; sciTopic = null
+        task = null; taskDay = -1L; sciTopic = null; focus = null
         if (s.isNullOrEmpty()) return
         try {
             val o = JSONObject(s)
@@ -119,6 +125,7 @@ object Office {
             if (taskDay == Store.today()) {
                 task = WorkTask.entries.firstOrNull { it.name == o.optString("task") }
                 sciTopic = SciTopic.entries.firstOrNull { it.name == o.optString("sciTopic") }
+                focus = o.optString("focus").ifEmpty { null }
                 o.optJSONArray("done")?.let { d -> for (i in 0 until d.length()) doneToday.add(d.getString(i)) }
             }
         } catch (e: Exception) { /* an old or broken entry: start fresh */ }
@@ -144,8 +151,9 @@ object Office {
     fun jobs(): List<WorkTask> = buildList {
         if (Store.prepFirst) { add(WorkTask.PREP); return@buildList }
         if (Store.scienceSoon) add(WorkTask.SCIENCE)
-        add(WorkTask.ENGLISH)
-        if (Store.isTomer) { add(WorkTask.PHONICS); add(WorkTask.PREP) }
+        // Tomer: the one he knows least comes first.
+        if (Store.isTomer) addAll(listOf(WorkTask.ENGLISH, WorkTask.PHONICS, WorkTask.PREP).sortedBy { jobScore(it) })
+        else add(WorkTask.ENGLISH)
     }
 
     /** Everything on the office computer: the boss's jobs, then the rest. */
@@ -161,16 +169,18 @@ object Office {
 
     private fun assign(): WorkTask {
         val today = Store.today()
-        if (taskDay != today) { taskDay = today; task = null; sciTopic = null; doneToday.clear() }
+        if (taskDay != today) { taskDay = today; task = null; sciTopic = null; focus = null; doneToday.clear() }
         val js = jobs()
         task?.takeIf { it.name !in doneToday && it in js }?.let {
             if (it == WorkTask.SCIENCE && sciTopic == null) { sciTopic = weakestSciTopic(); Store.save() }
+            if (focus == null && jobFocus(it) != null) { focus = jobFocus(it); Store.save() }
             return it
         }
         val next = js.firstOrNull { it.name !in doneToday }
             ?: js[(js.indexOf(task ?: js.last()) + 1) % js.size]
         task = next
         if (next == WorkTask.SCIENCE) sciTopic = weakestSciTopic()
+        focus = jobFocus(next)
         Store.save()
         return next
     }
@@ -184,8 +194,14 @@ object Office {
                 "בוקר טוב ${Store.name}! היום ${Store.g("את מתכוננת", "אתה מתכונן")} למבחן במדעים$topic 🔬 $go למשרד שלך ו$sit מול המחשב"
             }
             WorkTask.ENGLISH -> "בוקר טוב ${Store.name}! היום עובדים על אנגלית 🔤 $go למשרד שלך ו$sit מול המחשב"
-            WorkTask.PHONICS -> "בוקר טוב ${Store.name}! היום מתאמנים בצלילים וקריאה 🔡 $go למשרד שלך ו$sit מול המחשב"
-            WorkTask.PREP -> "בוקר טוב ${Store.name}! היום מתכוננים למבחן המחוננים 🧠 $go למשרד שלך ו$sit מול המחשב"
+            WorkTask.PHONICS -> {
+                val f = focusTitle(t, focus)?.let { " בשלב $it, כי הוא עוד לא קל לך" } ?: ""
+                "בוקר טוב ${Store.name}! היום מתאמנים בצלילים וקריאה$f 🔡 $go למשרד שלך ו$sit מול המחשב"
+            }
+            WorkTask.PREP -> {
+                val f = focusTitle(t, focus)?.let { ": $it, כי צריך לתרגל את זה עוד" } ?: ""
+                "בוקר טוב ${Store.name}! היום עובדים על ההכנה$f 🧠 $go למשרד שלך ו$sit מול המחשב"
+            }
         }
     }
 
@@ -211,6 +227,7 @@ object Office {
     fun open(t: WorkTask) {
         if (task == t && t.name !in doneToday) doneToday.add(t.name)
         sciStart = if (t == WorkTask.SCIENCE && task == t) sciTopic?.name else null
+        start = if (task == t) focus else null
         computerFor = null
         atWork = true
         Store.save()
@@ -323,7 +340,8 @@ fun ComputerDialog(onClose: () -> Unit) {
                     } else if (i == 1 || (i == 0 && t != job)) {
                         Text("עוד אפשרויות:", fontSize = 15.sp, color = Ink)
                     }
-                    val topic = Office.sciTopic?.takeIf { t == WorkTask.SCIENCE && t == job }?.let { ": ${it.emoji} ${it.title}" } ?: ""
+                    val topic = (Office.sciTopic?.takeIf { t == WorkTask.SCIENCE && t == job }?.let { "${it.emoji} ${it.title}" }
+                        ?: focusTitle(t, Office.focus).takeIf { t == job })?.let { ": $it" } ?: ""
                     BigButton("${t.emoji} ${t.title}$topic", if (t == job) Pink else listOf(Blue, Green, Orange, Purple)[i % 4]) { Office.open(t) }
                 }
                 Text(
