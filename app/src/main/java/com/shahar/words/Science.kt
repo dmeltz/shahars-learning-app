@@ -58,12 +58,40 @@ fun sciChoice(q: SciQ): ChoiceQ {
     return ChoiceQ(q.key, title, body, opts, idx, q.why, pts = Store.pts(20))
 }
 
+/** Never answered (no level saved yet). */
+fun sciNew(q: SciQ) = q.key !in Store.levels
+
+/**
+ * The mixed round steers her to what she has not learned yet: about 8 of 10 questions are ones she
+ * has never answered or does not know yet (new ones first), spread over the topics, and the rest
+ * are a quick review of what she knows. When she knows almost everything it is just the weakest.
+ */
+fun pickMix(n: Int = 10): List<SciQ> {
+    val notKnown = SCI_ALL.filter { sciLevel(it) < 2 }
+    val want = minOf(notKnown.size, n - 2)
+    // New questions first, then the ones she got wrong; a little chance so rounds differ.
+    val ranked = notKnown.sortedBy { (if (sciNew(it)) 0.0 else 2.0) + sciLevel(it) + Random.nextDouble() * 1.5 }
+    // Take them round-robin by topic, so one weak topic does not fill the whole round.
+    val byTopic = ranked.groupBy { it.topic }.values.map { it.toMutableList() }.shuffled()
+    val fresh = mutableListOf<SciQ>()
+    while (fresh.size < want) byTopic.forEach { l -> if (fresh.size < want && l.isNotEmpty()) fresh.add(l.removeAt(0)) }
+    val review = pickSci(SCI_ALL.filter { it !in fresh }, n - fresh.size)
+    return (fresh + review).shuffled()
+}
+
+/** The topic she knows least (share of known questions, then fewest answered): the boss's science job. */
+fun weakestSciTopic(): SciTopic = SciTopic.entries.minBy { t ->
+    val l = sciQuestions(t)
+    sciKnown(l).toDouble() / l.size + l.count { !sciNew(it) }.toDouble() / l.size / 100
+}
+
 fun buildSciRound(topic: SciTopic?): List<ChoiceQ> =
-    pickSci(if (topic == null) SCI_ALL else sciQuestions(topic), 10).map { sciChoice(it) }
+    (if (topic == null) pickMix() else pickSci(sciQuestions(topic), 10)).map { sciChoice(it) }
 
 @Composable
 fun ScienceScreen(onExit: () -> Unit, onHouse: () -> Unit) {
-    var area by rememberSaveable { mutableStateOf<String?>(null) }
+    // From the office computer, the boss's job opens straight into today's topic.
+    var area by rememberSaveable { mutableStateOf(Office.sciStart.also { Office.sciStart = null }) }
     BackHandler(enabled = area != null) { area = null }
     when (val a = area) {
         null -> ScienceMenu(onExit, onPick = { area = it })
@@ -104,11 +132,14 @@ fun ScienceMenu(onExit: () -> Unit, onPick: (String) -> Unit) {
             )
         }
         val colors = listOf(Orange, Green, Blue, Pink)
+        val boss = Office.sciTopic.takeIf { Office.task == WorkTask.SCIENCE }
         SciTopic.entries.forEachIndexed { i, t ->
             val list = sciQuestions(t)
-            BigButton("${t.emoji} ${t.title}  (${sciKnown(list)}/${list.size})", colors[i]) { onPick(t.name) }
+            val mark = if (t == boss) "📋 " else ""
+            BigButton("$mark${t.emoji} ${t.title}  (${sciKnown(list)}/${list.size})", colors[i]) { onPick(t.name) }
         }
-        BigButton("🎲 תרגול משולב (כל הנושאים)", Purple) { onPick("MIX") }
+        if (boss != null) Text("📋 = המשימה מהבוס להיום", fontSize = 14.sp, color = Purple)
+        BigButton("🎲 תרגול משולב (בעיקר מה שעוד לא למדת)", Purple) { onPick("MIX") }
         BigButton("📒 סיכום החומר", Color(0xFF9A8FB0)) { onPick("NOTES") }
     }
 }
