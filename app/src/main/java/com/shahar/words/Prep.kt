@@ -203,9 +203,14 @@ fun buildPrepRound(area: PrepArea): List<PrepItem> = when (area) {
     PrepArea.STORY -> wordProblems(5).map { PrepItem.Story(it) }
     PrepArea.READING -> readingRound()
     // Shuffled as blocks, so a flashcard keeps its sentence question right after it.
-    PrepArea.MIX -> (pickHeWords(3).map { vocabItems(it) } +
-        mathRound(4).map { listOf(PrepItem.Choice(it)) } +
-        wordProblems(2).map { listOf(PrepItem.Story(it)) }).shuffled().flatten()
+    // The weakest of the three gets 4 blocks, the next 3, the strongest 2.
+    PrepArea.MIX -> {
+        val n = listOf(PrepArea.VOCAB, PrepArea.MATH, PrepArea.STORY).sortedBy { prepAreaScore(it) }
+            .zip(listOf(4, 3, 2)).toMap()
+        (pickHeWords(n.getValue(PrepArea.VOCAB)).map { vocabItems(it) } +
+            mathRound(n.getValue(PrepArea.MATH)).map { listOf(PrepItem.Choice(it)) } +
+            wordProblems(n.getValue(PrepArea.STORY)).map { listOf(PrepItem.Story(it)) }).shuffled().flatten()
+    }
 }
 
 // ---------------- Screens ----------------
@@ -214,7 +219,8 @@ val GIFTED_GRADIENT = listOf(Color(0xFF3FA9F5), Color(0xFF8E6CFF))
 
 @Composable
 fun PrepScreen(onExit: () -> Unit, onHouse: () -> Unit) {
-    var area by rememberSaveable { mutableStateOf<String?>(null) }
+    // From the office computer, the boss's job opens straight into the area he knows least.
+    var area by rememberSaveable { mutableStateOf(Office.takeStart()) }
     BackHandler(enabled = area != null) { area = null }
     val a = area
     if (a == null) PrepMenu(onExit, onPick = { area = it })
@@ -250,10 +256,11 @@ fun PrepMenu(onExit: () -> Unit, onPick: (String) -> Unit) {
                 color = Green, trackColor = Color.White,
             )
         }
-        BigButton("${PrepArea.VOCAB.emoji} ${PrepArea.VOCAB.title}", Pink) { onPick(PrepArea.VOCAB.name) }
-        BigButton("${PrepArea.MATH.emoji} ${PrepArea.MATH.title}", Blue) { onPick(PrepArea.MATH.name) }
-        BigButton("${PrepArea.STORY.emoji} ${PrepArea.STORY.title}", Orange) { onPick(PrepArea.STORY.name) }
-        BigButton("${PrepArea.READING.emoji} ${PrepArea.READING.title}", Green) { onPick(PrepArea.READING.name) }
+        val boss = Office.focus.takeIf { Office.task == WorkTask.PREP }
+        listOf(PrepArea.VOCAB to Pink, PrepArea.MATH to Blue, PrepArea.STORY to Orange, PrepArea.READING to Green).forEach { (ar, c) ->
+            BigButton("${if (ar.name == boss) "📋 " else ""}${ar.emoji} ${ar.title}", c) { onPick(ar.name) }
+        }
+        if (boss != null) Text("📋 = המשימה מהבוס להיום", fontSize = 14.sp, color = Purple)
         BigButton("${PrepArea.MIX.emoji} ${PrepArea.MIX.title}", Purple) { onPick(PrepArea.MIX.name) }
         BigButton("📒 המילים שלומדים", Color(0xFF9A8FB0)) { onPick("WORDS") }
     }

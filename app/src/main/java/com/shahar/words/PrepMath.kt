@@ -206,10 +206,31 @@ private fun shapesQ(): ChoiceQ {
     }
 }
 
+/** The kinds of exercise (level key "math:<kind>"), and how often each comes up when he knows them all equally. */
+val MATH_KINDS = listOf("add", "sub", "mul", "miss", "cmp", "shape", "digit")
+private val MATH_BASE = mapOf("add" to 2.0, "sub" to 2.0, "mul" to 2.0, "miss" to 2.0, "cmp" to 1.0, "shape" to 1.0, "digit" to 1.0)
+
+/**
+ * Kinds he gets wrong come up much more often (weight like the words: (6 − level)²), kinds he has
+ * mastered only now and then. No kind fills more than about a third of the round.
+ */
+fun mathKinds(n: Int): List<String> {
+    val cap = maxOf(2, n * 3 / 10)
+    val count = mutableMapOf<String, Int>()
+    return List(n) {
+        val pool = MATH_KINDS.filter { (count[it] ?: 0) < cap }
+        val weights = pool.map { k -> val l = 6 - (Store.levels["math:$k"] ?: 0); l * l * MATH_BASE.getValue(k) }
+        var r = Random.nextDouble() * weights.sum()
+        var i = 0
+        while (i < pool.size - 1 && r >= weights[i]) { r -= weights[i]; i++ }
+        pool[i].also { count[it] = (count[it] ?: 0) + 1 }
+    }.shuffled()
+}
+
 fun mathRound(n: Int = 10): List<ChoiceQ> {
-    val kinds = listOf("add", "add", "sub", "sub", "mul", "mul", "miss", "miss", "cmp", "shape", "digit").shuffled()
+    val kinds = mathKinds(n)
     return List(n) { i ->
-        when (kinds[i % kinds.size]) {
+        when (kinds[i]) {
             "add" -> addQ()
             "sub" -> subQ()
             "mul" -> mulQ()
@@ -422,6 +443,9 @@ private val TEMPLATES: List<() -> WordProblem> = listOf(
             "שלב 1: כמה ביצים נכנסות בשתי התבניות?\n2 × $box = ${2 * box}\nשלב 2: כמה נשארו בחוץ?\n$total − ${2 * box} = $left")
     },
 )
+
+/** The ids of all word-problem kinds (level key "wp:<id>"). */
+val WP_IDS: List<String> by lazy { TEMPLATES.map { it().id } }
 
 fun wordProblems(n: Int = 5): List<WordProblem> {
     // Ones he got wrong or hasn't seen come first.

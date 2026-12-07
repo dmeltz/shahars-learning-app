@@ -271,8 +271,10 @@ fun showLetters(s: PStage, x: String) = if (s.letters) "${x.uppercase()} $x" els
 
 @Composable
 fun PhonicsScreen(onExit: () -> Unit, onHouse: () -> Unit) {
-    var stage by remember { mutableStateOf<PStage?>(null) }
-    var practicing by remember { mutableStateOf(false) }
+    // From the office computer, the boss's job opens straight into practice on the stage he needs most.
+    val start = remember { Office.takeStart()?.let { id -> phonicsStages().firstOrNull { it.id == id } } }
+    var stage by remember { mutableStateOf(start) }
+    var practicing by remember { mutableStateOf(start != null) }
     val s = stage
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         when {
@@ -307,7 +309,8 @@ fun StageList(open: (PStage) -> Unit) {
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(colors[i % colors.size])
                     .clickable { open(s) }.padding(16.dp),
             ) {
-                Text(s.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                val boss = Office.focus.takeIf { Office.task == WorkTask.PHONICS } == s.id
+                Text("${if (boss) "📋 " else ""}${s.title}", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 Text(s.about, fontSize = 15.sp, color = Color.White)
                 Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(
