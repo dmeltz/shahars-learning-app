@@ -157,16 +157,11 @@ object Office {
         else add(WorkTask.ENGLISH)
     }
 
-    /** Everything on the office computer: the boss's jobs, then the rest. */
+    /** What the office computer shows: the boss's jobs, today's task first. */
     fun options(): List<WorkTask> {
-        val all = buildList {
-            addAll(jobs())
-            // English stays on the computer even while the boss sends Shahar to science.
-            if (!Store.prepFirst && !Store.isTomer) add(WorkTask.ENGLISH)
-            if (!Store.prepFirst) add(WorkTask.PHONICS)
-            if (Store.isTomer) add(WorkTask.PREP)
-        }.distinct()
-        val t = task ?: return all
+        // The computer offers exactly what the boss may ask, nothing else.
+        val all = jobs()
+        val t = task?.takeIf { it in all } ?: return all
         return listOf(t) + all.filter { it != t }
     }
 
