@@ -150,7 +150,8 @@ object Office {
     /** What the boss may ask this kid to work on, most urgent first. */
     fun jobs(): List<WorkTask> = buildList {
         if (Store.prepFirst) { add(WorkTask.PREP); return@buildList }
-        if (Store.scienceSoon) add(WorkTask.SCIENCE)
+        // Until the science test (14.12, test day included) the boss gives only science; English comes back after it.
+        if (Store.scienceSoon) { add(WorkTask.SCIENCE); return@buildList }
         // Tomer: the one he knows least comes first.
         if (Store.isTomer) addAll(listOf(WorkTask.ENGLISH, WorkTask.PHONICS, WorkTask.PREP).sortedBy { jobScore(it) })
         else add(WorkTask.ENGLISH)
@@ -160,6 +161,8 @@ object Office {
     fun options(): List<WorkTask> {
         val all = buildList {
             addAll(jobs())
+            // English stays on the computer even while the boss sends Shahar to science.
+            if (!Store.prepFirst && !Store.isTomer) add(WorkTask.ENGLISH)
             if (!Store.prepFirst) add(WorkTask.PHONICS)
             if (Store.isTomer) add(WorkTask.PREP)
         }.distinct()
