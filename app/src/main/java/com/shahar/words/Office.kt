@@ -150,20 +150,18 @@ object Office {
     /** What the boss may ask this kid to work on, most urgent first. */
     fun jobs(): List<WorkTask> = buildList {
         if (Store.prepFirst) { add(WorkTask.PREP); return@buildList }
-        if (Store.scienceSoon) add(WorkTask.SCIENCE)
+        // Until the science test (14.12, test day included) the boss gives only science; English comes back after it.
+        if (Store.scienceSoon) { add(WorkTask.SCIENCE); return@buildList }
         // Tomer: the one he knows least comes first.
         if (Store.isTomer) addAll(listOf(WorkTask.ENGLISH, WorkTask.PHONICS, WorkTask.PREP).sortedBy { jobScore(it) })
         else add(WorkTask.ENGLISH)
     }
 
-    /** Everything on the office computer: the boss's jobs, then the rest. */
+    /** What the office computer shows: the boss's jobs, today's task first. */
     fun options(): List<WorkTask> {
-        val all = buildList {
-            addAll(jobs())
-            if (!Store.prepFirst) add(WorkTask.PHONICS)
-            if (Store.isTomer) add(WorkTask.PREP)
-        }.distinct()
-        val t = task ?: return all
+        // The computer offers exactly what the boss may ask, nothing else.
+        val all = jobs()
+        val t = task?.takeIf { it in all } ?: return all
         return listOf(t) + all.filter { it != t }
     }
 
