@@ -14,7 +14,7 @@ enum class SciTopic(val title: String, val emoji: String) {
 }
 
 /** One multiple-choice (or true / false) science question. [why] is shown after she answers. */
-data class SciQ(val topic: SciTopic, val n: Int, val q: String, val right: String, val wrong: List<String>, val why: String) {
+data class SciQ(val topic: SciTopic, val n: Int, val q: String, val right: String, val wrong: List<String>, val why: String, val img: Int = 0) {
     val key: String get() = "sci:${topic.name.lowercase()}$n"
     val trueFalse: Boolean get() = right == YES || right == NO
 }
@@ -24,8 +24,12 @@ const val NO = "לא נכון"
 
 private class SciBuilder(val topic: SciTopic) {
     val list = mutableListOf<SciQ>()
-    fun q(q: String, right: String, wrong: String, why: String) {
-        list += SciQ(topic, list.size + 1, q, right, wrong.split("|").map { it.trim() }, why)
+    fun q(q: String, right: String, wrong: String, why: String, img: Int = 0) {
+        list += SciQ(topic, list.size + 1, q, right, wrong.split("|").map { it.trim() }, why, img)
+    }
+    /** A picture from the textbook for question number [n] of this topic (where seeing it helps her learn). */
+    fun pic(n: Int, img: Int) {
+        list[n - 1] = list[n - 1].copy(img = img)
     }
     /** "נכון או לא נכון?" */
     fun tf(statement: String, true_: Boolean, why: String) {
@@ -134,6 +138,40 @@ val SCI_ROCKS = topic(SciTopic.ROCKS) {
     tf("גיר קשה יותר מגרניט.", false, "לא נכון. גיר הוא סלע קשה (מסמר חורץ אותו), וגרניט קשה מאוד (מסמר לא חורץ אותו).")
     q("השלימי: מבדילים בין סוגי סלעים לפי תכונות כמו צבע, קשיות, מבנה הסלע, עיסתיות ו...", "תגובה לחומצה", "חלחול|גודל גרגיר|משקל",
         "חמש התכונות של סלעים: צבע, מבנה הסלע, קשיות, עיסתיות ותגובה לחומצה מהולה.")
+
+    // Pictures from the textbook (pages 28-33), and "which rock is in the picture?" questions (51-59).
+    pic(19, R.drawable.sci_close_bazelet)
+    pic(20, R.drawable.sci_close_even_hol)
+    pic(21, R.drawable.sci_close_gir)
+    pic(22, R.drawable.sci_close_granit)
+    pic(23, R.drawable.sci_riddle_granit)
+    pic(24, R.drawable.sci_riddle_bazelet)
+    pic(25, R.drawable.sci_riddle_gir)
+    pic(26, R.drawable.sci_riddle_harsit)
+    pic(27, R.drawable.sci_riddle_kurkar)
+    pic(28, R.drawable.sci_riddle_tzur)
+    pic(29, R.drawable.sci_rock_bazelet)
+    pic(30, R.drawable.sci_build_tveria)
+    pic(31, R.drawable.sci_build_jerusalem)
+    pic(32, R.drawable.sci_build_mikve)
+    q("איזה סלע רואים בתמונה?", "גיר", "גרניט|בזלת|צור",
+        "זה גיר: סלע בהיר (לבן-אפור), קשה, ותוסס בחומצה. ירושלים וצפת בנויות מגיר.", R.drawable.sci_rock_gir)
+    q("איזה סלע רואים בתמונה?", "בזלת", "גיר|כורכר|חרסית",
+        "זו בזלת: סלע שחור-אפור, קשה מאוד, לפעמים נקבובי. מוצאים אותה ברמת הגולן ובגליל המזרחי.", R.drawable.sci_rock_bazelet)
+    q("איזה סלע רואים בתמונה?", "צור", "גיר|קרטון|אבן חול",
+        "זה צור: סלע כהה (חום-שחור) עם חלקים בהירים, קשה מאוד, לא גבישי ולא גרגירי.", R.drawable.sci_rock_tzur)
+    q("איזה סלע רואים בתמונה?", "חרסית", "גרניט|צור|דולומיט",
+        "זו חרסית: סלע רך מאוד בצבעים אדמדם, ירקרק או לבן. כשמרטיבים אותה היא נהפכת לעיסה.", R.drawable.sci_rock_harsit)
+    q("איזה סלע רואים בתמונה?", "אבן חול", "בזלת|צור|קרטון",
+        "זו אבן חול: סלע ורדרד-אדמדם עם מבנה גרגירי, עשוי מגרגירי חול שהתלכדו.", R.drawable.sci_rock_even_hol)
+    q("איזה סלע רואים בתמונה?", "גרניט", "גיר|חרסית|קרטון",
+        "זה גרניט: סלע מנומר (ורוד, אפור, לבן ושחור) עם מבנה גבישי. קשה מאוד. בארץ מוצאים אותו באזור אילת.", R.drawable.sci_rock_granit)
+    q("איזה סלע רואים בתמונה?", "כורכר", "בזלת|צור|גרניט",
+        "זה כורכר: סלע צהבהב עם מבנה גרגירי, חול קוורץ שהתלכד בגיר. תוסס בחומצה. מוצאים אותו במישור החוף.", R.drawable.sci_rock_kurkar)
+    q("איזה סלע רואים בתמונה?", "קרטון", "בזלת|צור|אבן חול",
+        "זה קרטון: סלע לבן ורך מאוד (ציפורן חורצת אותו), ותוסס בחומצה. ממנו נוצרת קרקע רנדזינה.", R.drawable.sci_rock_karton)
+    q("איזה סלע רואים בתמונה?", "דולומיט", "בזלת|צור|חרסית",
+        "זה דולומיט: סלע בהיר וקשה (רק מסמר חורץ אותו), דומה לגיר.", R.drawable.sci_rock_dolomit)
 }
 
 val SCI_SOILS = topic(SciTopic.SOILS) {
@@ -230,6 +268,23 @@ val SCI_SOILS = topic(SciTopic.SOILS) {
     tf("קרקע חולית סופחת הרבה מים ונהפכת לבוץ.", false, "לא נכון. קרקע חרסיתית סופחת מים ונהפכת לבוץ. חול לא סופח מים.")
     tf("הקשר בין סלעים לקרקעות: קרקעות נוצרות מסלעים.", true, "נכון. קרקעות נוצרות מהתפוררות של סלעים.")
     tf("בקרקע חרסיתית רטובה המים מחלחלים לאט מאוד.", true, "נכון. הגרגירים זעירים והרווחים קטנים, ולכן המים עוברים לאט.")
+
+    // Pictures from the textbook (pages 38-41), and "which soil is in the picture?" questions (50-51).
+    pic(9, R.drawable.sci_soil_two)
+    pic(12, R.drawable.sci_soil_harsit_pile)
+    pic(17, R.drawable.sci_soil_harsit_mud)
+    pic(18, R.drawable.sci_soil_hol_wet)
+    pic(20, R.drawable.sci_soil_experiment)
+    pic(21, R.drawable.sci_soil_experiment)
+    pic(24, R.drawable.sci_soil_experiment)
+    pic(25, R.drawable.sci_soil_experiment)
+    pic(28, R.drawable.sci_soil_terra_rossa)
+    pic(29, R.drawable.sci_soil_rendzina)
+    pic(30, R.drawable.sci_soil_bazelet)
+    q("איזו קרקע רואים בתמונה?", "קרקע חולית", "קרקע חרסיתית|טרה רוסה|קרקע בזלת",
+        "זו קרקע חולית: בהירה, עם גרגירים גדולים (קוורץ). המים מחלחלים בה מהר.", R.drawable.sci_soil_hol_pile)
+    q("איזו קרקע רואים בתמונה?", "קרקע חרסיתית", "קרקע חולית|רנדזינה|חול ים",
+        "זו קרקע חרסיתית: חומה, עם גרגירים זעירים. היא סופחת מים ונהפכת לעיסה (בוץ).", R.drawable.sci_soil_harsit_pile)
 }
 
 val SCI_RESOURCES = topic(SciTopic.RESOURCES) {
@@ -307,6 +362,25 @@ val SCI_RESOURCES = topic(SciTopic.RESOURCES) {
         "מלח בישול מפיקים מהים התיכון, מים המלח ומים סוף, ומשתמשים בו במזון.")
     tf("ברזל הוא משאב טבע.", false, "לא נכון. עפרת ברזל היא משאב טבע. הברזל מופק ממנה על ידי בני האדם.")
     tf("משתמשים במשאבי טבע מהיבשה, מהים, מהאוויר ואפילו מהחלל (קרינת השמש).", true, "נכון. משאבי טבע יש ביבשה, במים, באוויר, ומהחלל מגיעה קרינת השמש.")
+
+    // Pictures from the textbook (pages 74, 80), and "which natural resource is in the picture?" questions (41-47).
+    pic(9, R.drawable.sci_res_forest)
+    pic(25, R.drawable.sci_res_gas_rig)
+    pic(27, R.drawable.sci_res_potash)
+    q("איזה משאב טבע רואים בתמונה?", "זהב", "פחם אבן|נחושת|אצות ים",
+        "זהב: במכרות כורים את המתכת היקרה והנדירה הזאת. משתמשים בה לתכשיטים ובתעשיית המחשבים.", R.drawable.sci_res_gold)
+    q("איזה משאב טבע רואים בתמונה?", "פחם אבן", "זהב|נפט גולמי|בזלת",
+        "פחם אבן: משמש להפקת אנרגיה וחשמל. הוא משאב מתכלה, ולישראל אין פחם אבן.", R.drawable.sci_res_coal)
+    q("איזה משאב טבע רואים בתמונה?", "אצות ים", "יער טבעי|עשב במרעה|פטריות יער",
+        "אצות ים: משתמשים בהן למזון, לדשן ולהפקת פלסטיק ידידותי לסביבה.", R.drawable.sci_res_seaweed)
+    q("איזה משאב טבע רואים בתמונה?", "דגי ים", "אצות ים|מלח|גז טבעי",
+        "דגי ים: מספקים לנו מזון ומקור פרנסה. הם משאב טבע חי ומתחדש.", R.drawable.sci_res_fish)
+    q("בתמונה: סלעים שנחצבו במחצבה. איזה משאב טבע זה, ומה מפיקים ממנו בעיקר?", "גיר: חומרי בניין", "פחם: חשמל|חול קוורץ: זכוכית|פוספט: דשנים",
+        "סלעי הגיר הנחצבים במחצבות הם אוצר יקר שמספק לנו בעיקר חומרי בניין.", R.drawable.sci_res_gir_quarry)
+    q("יער כזה בתמונה הוא משאב טבע. איזה סוג?", "משאב טבע חי", "משאב טבע שאינו חי|מוצר שהאדם ייצר|לא משאב טבע",
+        "יער טבעי הוא משאב טבע חי: העצים גדלים ומתרבים. מהעצים מכינים בתים, רהיטים ולוחות עץ.", R.drawable.sci_res_forest)
+    q("הדייגים בתמונה דגים בחופי הים התיכון. באיזה משאב טבע הם משתמשים?", "דגים: משאב טבע חי", "מלח: משאב טבע שאינו חי|גז טבעי: משאב טבע שאינו חי|אצות: מוצר של האדם",
+        "דגה (דגים) היא משאב טבע חי של ישראל, מהים התיכון, מהכנרת ומים סוף.", R.drawable.sci_res_fishing)
 }
 
 val SCI_ENVIRONMENT = topic(SciTopic.ENVIRONMENT) {
@@ -396,6 +470,20 @@ val SCI_ENVIRONMENT = topic(SciTopic.ENVIRONMENT) {
     tf("גם משאב טבע מתחדש יכול להיגמר, אם משתמשים בו מהר יותר ממה שהוא מתחדש.", true,
         "נכון. כך קורה לדגים בים התיכון בגלל דיג יתר.")
     tf("פחם אבן, נפט וגז טבעי הם משאבים מתחדשים.", false, "לא נכון. הם חומרי דלק מחצביים ומתכלים, כי הם נוצרו במשך מיליוני שנים.")
+
+    // Pictures from the textbook (pages 85-88), and picture questions (46-47).
+    pic(17, R.drawable.sci_env_reserves)
+    pic(18, R.drawable.sci_env_reserves)
+    pic(19, R.drawable.sci_env_reserves)
+    pic(22, R.drawable.sci_env_sinkholes)
+    pic(23, R.drawable.sci_env_dead_sea)
+    pic(24, R.drawable.sci_env_deforest)
+    pic(25, R.drawable.sci_env_temp_graph)
+    pic(42, R.drawable.sci_env_dust)
+    q("בתמונה: מכרה ענק של עפרת נחושת. איזה מחיר סביבתי רואים בה?", "פגיעה בנוף ובסביבה", "התחממות כדור הארץ|אין שום מחיר|מחזור",
+        "חציבה וכרייה של סלעים ועפרות פוגעות במראה הנוף הטבעי, מעלות אבק ורעש והורסות סביבות חיים.", R.drawable.sci_env_copper_mine)
+    q("בתמונות לוויין של ים המלח (1972, 1989, 2011) רואים שהחלק הדרומי השתנה. למה?", "הפקת אשלג ומלחים באידוי מים", "בגלל רעידת אדמה|כי ירד הרבה גשם|כי בנו שם עיר",
+        "הפקת האשלג באמצעות אידוי מים בבריכות האידוי היא אחד הגורמים להתייבשות החלק הדרומי של ים המלח וליצירת בולענים.", R.drawable.sci_env_dead_sea)
 }
 
 val SCI_ALL: List<SciQ> = SCI_ROCKS + SCI_SOILS + SCI_RESOURCES + SCI_ENVIRONMENT
@@ -406,6 +494,14 @@ fun sciQuestions(t: SciTopic): List<SciQ> = when (t) {
     SciTopic.RESOURCES -> SCI_RESOURCES
     SciTopic.ENVIRONMENT -> SCI_ENVIRONMENT
 }
+
+/** A picture from the textbook at the top of each topic's study notes. */
+val SCI_NOTE_PICS: Map<SciTopic, Int> = mapOf(
+    SciTopic.ROCKS to R.drawable.sci_rocks_all,
+    SciTopic.SOILS to R.drawable.sci_soil_two,
+    SciTopic.RESOURCES to R.drawable.sci_res_israel,
+    SciTopic.ENVIRONMENT to R.drawable.sci_env_reserves,
+)
 
 /** Short study notes for each topic: what the test is likely to ask. */
 val SCI_NOTES: Map<SciTopic, List<String>> = mapOf(
