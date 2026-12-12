@@ -1,7 +1,9 @@
 package com.shahar.words
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -56,6 +61,26 @@ fun sciChoice(q: SciQ): ChoiceQ {
     val title = q.q.substringBefore("\n")
     val body = if (q.q.contains("\n")) q.q.substringAfter("\n") else ""
     return ChoiceQ(q.key, title, body, opts, idx, q.why, pts = Store.pts(20))
+}
+
+/** Textbook pictures by question key. */
+val SCI_IMG: Map<String, Int> by lazy { SCI_ALL.filter { it.img != 0 }.associate { it.key to it.img } }
+
+/** A textbook picture; tap it to see it bigger. */
+@Composable
+fun SciPicture(img: Int) {
+    var big by remember(img) { mutableStateOf(false) }
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White)
+            .clickable { big = !big }.padding(8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painterResource(img), contentDescription = null,
+            modifier = Modifier.fillMaxWidth().heightIn(max = if (big) 480.dp else 220.dp).clip(RoundedCornerShape(12.dp)),
+            contentScale = ContentScale.Fit,
+        )
+    }
 }
 
 /** Never answered (no level saved yet). */
@@ -201,6 +226,7 @@ fun SciChoiceView(q: ChoiceQ, onDone: (Boolean, Int) -> Unit) {
     var chosen by remember(q) { mutableIntStateOf(-1) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Prompt(q.title)
+        SCI_IMG[q.key]?.let { SciPicture(it) }
         if (q.body.isNotEmpty()) BodyCard(q)
         OptionGrid(q.options, q.answer, chosen, false) { chosen = it; Stats.picked(q.options[it]) }
         if (chosen >= 0) {
@@ -229,6 +255,7 @@ fun ScienceNotes(onBack: () -> Unit) {
         TopBar("📒 סיכום החומר", onBack)
         SciTopic.entries.forEach { t ->
             Text("${t.emoji} ${t.title}", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Purple)
+            SCI_NOTE_PICS[t]?.let { SciPicture(it) }
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
