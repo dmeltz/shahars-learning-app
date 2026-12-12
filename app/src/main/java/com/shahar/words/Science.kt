@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -151,17 +152,51 @@ fun pickMix(n: Int = 10): List<SciQ> {
     return (fresh + review).shuffled()
 }
 
-/** The topic she knows least (share of known questions, then fewest answered): the boss's science job. */
+/**
+ * How well she knows a topic, 0..1: every question counts, a known one (right twice in a row) fully,
+ * one she got right once half, a new one or one she got wrong not at all.
+ */
+fun sciMastery(t: SciTopic): Double {
+    val l = sciQuestions(t)
+    return l.sumOf { minOf(sciLevel(it), 2) / 2.0 } / l.size
+}
+
+/** The topic she knows least right now (then the one she answered least): the boss's science job. */
 fun weakestSciTopic(): SciTopic = SciTopic.entries.minBy { t ->
     val l = sciQuestions(t)
-    sciKnown(l).toDouble() / l.size + l.count { !sciNew(it) }.toDouble() / l.size / 100
+    sciMastery(t) + l.count { !sciNew(it) }.toDouble() / l.size / 100
+}
+
+/** Until the test the boss decides what she practices: no topic menu, every round goes to her weakest point. */
+val sciBossMode: Boolean get() = Store.scienceSoon
+
+/** When every topic is this well known, the boss gives a mixed round of whatever is still weakest. */
+const val SCI_MIX_AT = 0.85
+
+/** The boss's plan for the next round, re-checked before every round: her weakest topic, or null = mixed review. */
+fun sciBossPlan(): SciTopic? = weakestSciTopic().takeIf { sciMastery(it) < SCI_MIX_AT }
+
+/**
+ * A round on her weakest points in one topic: about 8 of 10 are questions she does not know yet
+ * (the ones she got wrong first, then new ones, e.g. the new picture questions), the rest are the
+ * known ones she knows least, so they do not fade before the test.
+ */
+fun pickSciWeak(topic: SciTopic, n: Int = 10): List<SciQ> {
+    val pool = sciQuestions(topic)
+    val ranked = pool.filter { sciLevel(it) < 2 }
+        .sortedBy { sciLevel(it) * 2 + (if (sciNew(it)) 0.5 else 0.0) + Random.nextDouble() * 1.2 }
+    val weak = ranked.take(minOf(ranked.size, n - 2))
+    val review = pool.filter { it !in weak }.sortedBy { sciLevel(it) + Random.nextDouble() * 1.5 }.take(n - weak.size)
+    return (weak + review).shuffled()
 }
 
 fun buildSciRound(topic: SciTopic?): List<ChoiceQ> =
-    (if (topic == null) pickMix() else pickSci(sciQuestions(topic), 10)).map { sciChoice(it) }
+    (if (topic == null) pickMix() else if (sciBossMode) pickSciWeak(topic) else pickSci(sciQuestions(topic), 10))
+        .map { sciChoice(it) }
 
 @Composable
 fun ScienceScreen(onExit: () -> Unit, onHouse: () -> Unit) {
+    if (sciBossMode) { ScienceBoss(onExit, onHouse); return }
     // From the office computer, the boss's job opens straight into today's topic.
     var area by rememberSaveable { mutableStateOf(Office.sciStart.also { Office.sciStart = null }) }
     BackHandler(enabled = area != null) { area = null }
@@ -170,6 +205,47 @@ fun ScienceScreen(onExit: () -> Unit, onHouse: () -> Unit) {
         "NOTES" -> ScienceNotes { area = null }
         "MIX" -> ScienceRound(null, onExit = { area = null }, onHouse = onHouse)
         else -> ScienceRound(SciTopic.valueOf(a), onExit = { area = null }, onHouse = onHouse)
+    }
+}
+
+/**
+ * Until the test: the boss is in charge. No topic menu; before every round he checks what she knows
+ * and sends her to her weakest topic (or a mixed review once every topic is strong). Leaving the
+ * round goes back to the office. The study notes stay readable from the end of a round.
+ */
+@Composable
+fun ScienceBoss(onExit: () -> Unit, onHouse: () -> Unit) {
+    Office.sciStart = null
+    var n by rememberSaveable { mutableIntStateOf(0) }
+    var notes by rememberSaveable { mutableStateOf(false) }
+    if (notes) {
+        BackHandler { notes = false; n++ }
+        ScienceNotes { notes = false; n++ }
+        return
+    }
+    key(n) {
+        val plan = remember { sciBossPlan() }
+        // The boss's job follows the plan, so what he says in the office matches.
+        LaunchedEffect(Unit) {
+            if (Office.task == WorkTask.SCIENCE && plan != null && Office.sciTopic != plan) { Office.sciTopic = plan; Store.save() }
+        }
+        ScienceRound(plan, onExit = onExit, onHouse = onHouse, onAgain = { n++ }, onNotes = { notes = true })
+    }
+}
+
+/** The boss's line at the top of a round: what he found and why she is here. */
+@Composable
+fun SciBossLine(plan: SciTopic?) {
+    val status = SciTopic.entries.joinToString(" · ") { t -> val l = sciQuestions(t); "${t.emoji} ${sciKnown(l)}/${l.size}" }
+    val text = if (plan != null)
+        "📋 הבוס בדק מה ${Store.g("את יודעת", "אתה יודע")}: הכי חלש עכשיו ${plan.emoji} ${plan.title}, אז כל הסיבוב עליו 💪"
+    else "📋 הבוס בדק: כל הנושאים כבר חזקים! סיבוב חזרה על מה שעוד הכי חלש 🎯"
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFEFE8FF)).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(text, fontSize = 15.sp, color = Purple, fontWeight = FontWeight.Bold)
+        Text(status, fontSize = 13.sp, color = Ink)
     }
 }
 
@@ -217,7 +293,13 @@ fun ScienceMenu(onExit: () -> Unit, onPick: (String) -> Unit) {
 }
 
 @Composable
-fun ScienceRound(topic: SciTopic?, onExit: () -> Unit, onHouse: () -> Unit) {
+fun ScienceRound(
+    topic: SciTopic?,
+    onExit: () -> Unit,
+    onHouse: () -> Unit,
+    onAgain: (() -> Unit)? = null,
+    onNotes: (() -> Unit)? = null,
+) {
     var round by remember { mutableStateOf(buildSciRound(topic)) }
     var index by remember { mutableIntStateOf(0) }
     var correct by remember { mutableIntStateOf(0) }
@@ -227,6 +309,7 @@ fun ScienceRound(topic: SciTopic?, onExit: () -> Unit, onHouse: () -> Unit) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         TopBar(if (topic == null) "🎲 מדעים משולב" else "${topic.emoji} ${topic.title}", onExit)
+        if (onAgain != null && index < round.size) { SciBossLine(topic); Spacer(Modifier.height(8.dp)) }
         if (index < round.size) {
             LinearProgressIndicator(
                 progress = { index.toFloat() / round.size },
@@ -253,7 +336,7 @@ fun ScienceRound(topic: SciTopic?, onExit: () -> Unit, onHouse: () -> Unit) {
             }
         } else {
             Summary(correct, round.size, earned, bonus,
-                again = {
+                again = onAgain ?: {
                     round = buildSciRound(topic)
                     index = 0
                     correct = 0
@@ -263,6 +346,7 @@ fun ScienceRound(topic: SciTopic?, onExit: () -> Unit, onHouse: () -> Unit) {
                 onHouse = onHouse,
                 onExit = onExit,
             )
+            onNotes?.let { Spacer(Modifier.height(10.dp)); BigButton("📒 סיכום החומר", Color(0xFF9A8FB0), onClick = it) }
         }
     }
 }
