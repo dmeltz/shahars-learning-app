@@ -38,6 +38,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlin.random.Random
 
 /** Shahar's science test prep (grade 5): rocks and soils, natural resources. */
@@ -66,20 +74,59 @@ fun sciChoice(q: SciQ): ChoiceQ {
 /** Textbook pictures by question key. */
 val SCI_IMG: Map<String, Int> by lazy { SCI_ALL.filter { it.img != 0 }.associate { it.key to it.img } }
 
-/** A textbook picture; tap it to see it bigger. */
+/** A textbook picture; tap it to open it full screen, where she can zoom with two fingers (or double-tap). */
 @Composable
 fun SciPicture(img: Int) {
-    var big by remember(img) { mutableStateOf(false) }
-    Box(
+    var open by remember(img) { mutableStateOf(false) }
+    Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White)
-            .clickable { big = !big }.padding(8.dp),
-        contentAlignment = Alignment.Center,
+            .clickable { open = true }.padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Image(
             painterResource(img), contentDescription = null,
-            modifier = Modifier.fillMaxWidth().heightIn(max = if (big) 480.dp else 220.dp).clip(RoundedCornerShape(12.dp)),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(12.dp)),
             contentScale = ContentScale.Fit,
         )
+        Text("🔍 " + Store.g("לחצי להגדלה", "לחץ להגדלה"), fontSize = 13.sp, color = Purple)
+    }
+    if (open) SciPictureZoom(img) { open = false }
+}
+
+@Composable
+fun SciPictureZoom(img: Int, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        var scale by remember { mutableFloatStateOf(1f) }
+        var offset by remember { mutableStateOf(Offset.Zero) }
+        Box(
+            Modifier.fillMaxSize().background(Color(0xF0101018))
+                .pointerInput(Unit) {
+                    detectTapGestures(onDoubleTap = { scale = if (scale > 1.2f) 1f else 2.5f; offset = Offset.Zero })
+                }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        scale = (scale * zoom).coerceIn(1f, 6f)
+                        offset = if (scale == 1f) Offset.Zero else offset + pan
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painterResource(img), contentDescription = null,
+                modifier = Modifier.fillMaxWidth().padding(8.dp)
+                    .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
+                contentScale = ContentScale.Fit,
+            )
+            Text(
+                "✕", fontSize = 30.sp, color = Color.White, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).clip(RoundedCornerShape(24.dp))
+                    .background(Color(0x66FFFFFF)).clickable { onClose() }.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+            Text(
+                "שתי אצבעות = זום · לחיצה כפולה = הגדלה", fontSize = 14.sp, color = Color(0xCCFFFFFF),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(20.dp),
+            )
+        }
     }
 }
 
