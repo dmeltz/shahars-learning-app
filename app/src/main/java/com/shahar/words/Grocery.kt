@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,9 +26,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -462,8 +465,8 @@ fun RegisterDialog(onClose: () -> Unit) {
     if (meal == null) { LaunchedEffect(Unit) { onClose() }; return }
     val steps = remember { Grocery.paySteps(meal) }
     val total = meal.total
-    var at by remember { mutableStateOf(0) }
-    var typed by remember { mutableStateOf("") }
+    var at by rememberSaveable { mutableStateOf(0) }
+    var typed by rememberSaveable { mutableStateOf("") }
     var misses by remember { mutableStateOf(0) }
     var line by remember { mutableStateOf<String?>(null) }
     var paid by remember { mutableStateOf(false) }
@@ -471,10 +474,38 @@ fun RegisterDialog(onClose: () -> Unit) {
     val cashier = ALL_BUDDIES.firstOrNull { it.id == "sali_g" }
     val done = at >= steps.size
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
+        MathFrame(
             Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.92f).clip(RoundedCornerShape(24.dp)).background(Color(0xFFF3FFF0))
                 .border(3.dp, Green, RoundedCornerShape(24.dp)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            showPad = !done,
+            pad = { m ->
+                val st = steps[at]
+                Keypad(
+                    onDigit = { if (typed.length < 5) typed += it },
+                    onBack = { typed = typed.dropLast(1) },
+                    onOk = {
+                        val n = typed.toIntOrNull() ?: return@Keypad
+                        typed = ""
+                        // The final result straight away is right too (no need for the small steps).
+                        if (n == st.a || n == total) {
+                            at = if (n == st.a) at + 1 else steps.size
+                            misses = 0
+                            line = if (at < steps.size) "Right! ✓ ${Store.g("עכשיו השלב הבא", "עכשיו השלב הבא")}" else null
+                            if (at >= steps.size) {
+                                val r = Grocery.pay(total)
+                                if (r == "NOPOINTS") broke = true
+                                else { paid = true; Grocery.cashier("Yes! $total shekels. Thank you! Enjoy your meal! 😋", true) }
+                            }
+                        } else {
+                            misses++
+                            val again = Hunger.tryAgainLine()
+                            line = again
+                            Speaker.speak(again.replace(Regex("[^\\p{ASCII}]"), "").trim())
+                        }
+                    },
+                    modifier = m,
+                )
+            },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (cashier != null) Image(painterResource(if (paid) cashier.cheer else cashier.happy), contentDescription = "Cashier", modifier = Modifier.size(54.dp))
@@ -515,31 +546,7 @@ fun RegisterDialog(onClose: () -> Unit) {
                 line?.let { Text(it, fontSize = 15.sp, color = Orange, fontWeight = FontWeight.Bold) }
                 if (misses >= 2) Text("💡 ${st.hint}", fontSize = 15.sp, color = Blue, fontWeight = FontWeight.Bold)
                 if (misses >= 4) Text("התשובה היא ${st.a}. ${Store.g("הקלידי", "הקלד")} אותה ✍️", fontSize = 15.sp, color = Blue)
-                Keypad(
-                    onDigit = { if (typed.length < 5) typed += it },
-                    onBack = { typed = typed.dropLast(1) },
-                    onOk = {
-                        val n = typed.toIntOrNull() ?: return@Keypad
-                        typed = ""
-                        // The final result straight away is right too (no need for the small steps).
-                        if (n == st.a || n == total) {
-                            at = if (n == st.a) at + 1 else steps.size
-                            misses = 0
-                            line = if (at < steps.size) "Right! ✓ ${Store.g("עכשיו השלב הבא", "עכשיו השלב הבא")}" else null
-                            if (at >= steps.size) {
-                                val r = Grocery.pay(total)
-                                if (r == "NOPOINTS") broke = true
-                                else { paid = true; Grocery.cashier("Yes! $total shekels. Thank you! Enjoy your meal! 😋", true) }
-                            }
-                        } else {
-                            misses++
-                            val again = Hunger.tryAgainLine()
-                            line = again
-                            Speaker.speak(again.replace(Regex("[^\\p{ASCII}]"), "").trim())
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
+                LeaveLink("↩️ לצאת ולשלם אחר כך", onClose)
             } else {
                 if (broke) {
                     Text("אין מספיק נקודות 😕 צריך לעבוד עוד קצת", fontSize = 18.sp, color = Orange, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
@@ -560,6 +567,45 @@ fun CompositionLocalProviderLtr(content: @Composable () -> Unit) {
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
         content = content,
+    )
+}
+
+/**
+ * A math window with the digits: in a tall screen the digits are at the bottom; when the screen
+ * is turned on its side they go to the right of the exercise (which scrolls), so both stay seen.
+ */
+@Composable
+fun MathFrame(
+    modifier: Modifier,
+    showPad: Boolean,
+    pad: @Composable (Modifier) -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val conf = LocalConfiguration.current
+    val wide = conf.screenWidthDp > conf.screenHeightDp
+    if (showPad && wide) {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.weight(1.3f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                content = content,
+            )
+            pad(Modifier.weight(1f).fillMaxHeight())
+        }
+    } else {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            content()
+            if (showPad) pad(Modifier.weight(1f))
+        }
+    }
+}
+
+/** Leave the exercise for now (come back to it later). */
+@Composable
+fun LeaveLink(text: String, onClick: () -> Unit) {
+    Text(
+        text, fontSize = 14.sp, color = Purple, fontWeight = FontWeight.Bold,
+        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFFF3F0FF)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 5.dp),
     )
 }
 

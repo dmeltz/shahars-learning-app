@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -370,11 +371,12 @@ fun ComputerDialog(onClose: () -> Unit) {
 fun PaydayDialog(onClose: () -> Unit) {
     val parts = remember { Office.parts() }
     var part by remember { mutableIntStateOf(0) }
-    var at by remember { mutableIntStateOf(0) }
-    var typed by remember { mutableStateOf("") }
+    // Kept when the screen turns (the exercises already paid are gone from the salary, so the list starts again at the next one).
+    var at by rememberSaveable { mutableIntStateOf(0) }
+    var typed by rememberSaveable { mutableStateOf("") }
     var misses by remember { mutableIntStateOf(0) }
     var line by remember { mutableStateOf<String?>(null) }
-    var got by remember { mutableIntStateOf(0) }
+    var got by rememberSaveable { mutableIntStateOf(0) }
     val paid = part >= parts.size
     val boss = ALL_BUDDIES.firstOrNull { it.id == "manager_g" }
     if (parts.isEmpty()) { LaunchedEffect(Unit) { onClose() }; return }
@@ -388,11 +390,36 @@ fun PaydayDialog(onClose: () -> Unit) {
         line = if (part < parts.size) "נכון! +${p.total} ₪ 💰 עכשיו התרגיל הבא" else null
         if (part >= parts.size) Office.paidAll(got)
     }
-    Dialog(onDismissRequest = { if (paid) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        MathFrame(
             Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.92f).clip(RoundedCornerShape(24.dp)).background(Color(0xFFFFFBEA))
                 .border(3.dp, Orange, RoundedCornerShape(24.dp)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            showPad = !paid,
+            pad = { m ->
+                val p = parts[part]
+                val s = p.steps[at]
+                Keypad(
+                    onDigit = { if (typed.length < 5) typed += it },
+                    onBack = { typed = typed.dropLast(1) },
+                    onOk = {
+                        val n = typed.toIntOrNull() ?: return@Keypad
+                        typed = ""
+                        if (n == s.a) {
+                            at++
+                            misses = 0
+                            if (at >= p.steps.size) solved() else line = "נכון! ✓ עכשיו השלב הבא"
+                        } else if (n == p.total) {
+                            // Straight to the result, without the small steps.
+                            solved()
+                            if (line != null) line = "ישר לתוצאה! 🚀 " + line
+                        } else {
+                            misses++
+                            line = "לא בדיוק 🙂 ${Store.g("נסי", "נסה")} שוב"
+                        }
+                    },
+                    modifier = m,
+                )
+            },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (boss != null) Image(painterResource(if (paid) boss.cheer else boss.happy), contentDescription = boss.he, modifier = Modifier.size(48.dp))
@@ -440,27 +467,7 @@ fun PaydayDialog(onClose: () -> Unit) {
                 line?.let { Text(it, fontSize = 15.sp, color = Orange, fontWeight = FontWeight.Bold) }
                 if (misses >= 2) Text("💡 ${s.hint}", fontSize = 15.sp, color = Blue, fontWeight = FontWeight.Bold)
                 if (misses >= 4) Text("התשובה היא ${s.a}. ${Store.g("הקלידי", "הקלד")} אותה ✍️", fontSize = 15.sp, color = Blue)
-                Keypad(
-                    onDigit = { if (typed.length < 5) typed += it },
-                    onBack = { typed = typed.dropLast(1) },
-                    onOk = {
-                        val n = typed.toIntOrNull() ?: return@Keypad
-                        typed = ""
-                        if (n == s.a) {
-                            at++
-                            misses = 0
-                            if (at >= p.steps.size) solved() else line = "נכון! ✓ עכשיו השלב הבא"
-                        } else if (n == p.total) {
-                            // Straight to the result, without the small steps.
-                            solved()
-                            if (line != null) line = "ישר לתוצאה! 🚀 " + line
-                        } else {
-                            misses++
-                            line = "לא בדיוק 🙂 ${Store.g("נסי", "נסה")} שוב"
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
+                LeaveLink("↩️ לצאת ולהמשיך אחר כך" + if (got > 0) " (מה שקיבלת נשאר שלך)" else "", onClose)
             } else {
                 Text("💰 +$got ₪ = +$got ⭐", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Green, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 Text("עכשיו יש לך ⭐ ${Store.points}", fontSize = 18.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
