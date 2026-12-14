@@ -126,7 +126,7 @@ enum class DicSkill(val key: String, val title: String) {
     SPELL("sp", "איות"), MEANING("he", "פירוש"), SENTENCE("sn", "משפט"),
 }
 
-enum class DicType { COPY, LETTERS, LISTEN, FROM_HE, MEANING_PICK, MEANING_TYPE, ORDER, FILL, PART, TRANSLATE, OWN }
+enum class DicType { COPY, LETTERS, LISTEN, FROM_HE, MEANING_PICK, LISTEN_MEANING, MEANING_TYPE, ORDER, FILL, PART, TRANSLATE, OWN }
 
 data class DicQ(val w: DicWord, val skill: DicSkill, val type: DicType, val sentence: Int = 0, val options: List<DicWord> = emptyList(), val gap: Int = 1)
 
@@ -157,7 +157,9 @@ private fun typeFor(w: DicWord, s: DicSkill): DicType {
             // Known: mostly the real thing, hear it and write it.
             else -> listOf(DicType.LISTEN, DicType.LISTEN, DicType.FROM_HE).random()
         }
-        DicSkill.MEANING -> if (l < 2) DicType.MEANING_PICK else listOf(DicType.MEANING_TYPE, DicType.MEANING_TYPE, DicType.MEANING_PICK).random()
+        // LISTEN_MEANING: only the sound, no text (Daniel), she recognizes the word by ear.
+        DicSkill.MEANING -> if (l < 2) listOf(DicType.MEANING_PICK, DicType.LISTEN_MEANING).random()
+            else listOf(DicType.MEANING_TYPE, DicType.MEANING_TYPE, DicType.LISTEN_MEANING).random()
         // Sentences in steps (Daniel): one missing word, then two, then three, and only then the whole sentence.
         DicSkill.SENTENCE -> when (l) {
             0 -> DicType.FILL
@@ -186,7 +188,7 @@ fun buildDicRound(n: Int = 10): List<DicQ> {
     }
     val qs = picked.map { (w, s) ->
         val t = typeFor(w, s)
-        val opts = if (t == DicType.MEANING_PICK) (DIC_WORDS.filter { it != w }.shuffled().take(3) + w).shuffled() else emptyList()
+        val opts = if (t == DicType.MEANING_PICK || t == DicType.LISTEN_MEANING) (DIC_WORDS.filter { it != w }.shuffled().take(3) + w).shuffled() else emptyList()
         DicQ(w, s, t, Random.nextInt(w.sentences.size), opts, gap = if (t == DicType.PART) dicLevel(w, s) + 1 else 1)
     }
     // A sentence of her own only once she can build whole sentences with some word.
@@ -304,7 +306,7 @@ fun DicQuestion(q: DicQ, onDone: (ok: Boolean, pts: Int, levelUp: Boolean) -> Un
     when (q.type) {
         DicType.COPY, DicType.LISTEN, DicType.FROM_HE -> DicSpell(q, onDone)
         DicType.LETTERS -> DicLetters(q, onDone)
-        DicType.MEANING_PICK -> DicMeaningPick(q, onDone)
+        DicType.MEANING_PICK, DicType.LISTEN_MEANING -> DicMeaningPick(q, onDone)
         DicType.MEANING_TYPE -> DicMeaningType(q, onDone)
         DicType.ORDER -> DicOrder(q, onDone)
         DicType.FILL -> DicFill(q, onDone)
@@ -384,10 +386,11 @@ fun DicSpell(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Purple)
                         .clickable { Speaker.speak(w.en) }.padding(vertical = 18.dp),
                 )
+                // Like the teacher: the word in a sentence, by ear only (no text).
                 Text(
-                    "🔊 במשפט: " + w.sentences[q.sentence].first.replace(dicFormIn(w, w.sentences[q.sentence].first) ?: w.en, "___"),
-                    fontSize = 16.sp, color = Blue,
-                    modifier = Modifier.fillMaxWidth().clickable { Speaker.speak(w.sentences[q.sentence].first) }.padding(4.dp),
+                    "🔊 לשמוע אותה במשפט", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Blue,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
+                        .clickable { Speaker.speak(w.sentences[q.sentence].first) }.padding(10.dp),
                     textAlign = TextAlign.Center,
                 )
             }
@@ -500,14 +503,26 @@ fun DicMeaningPick(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
     var chosen by remember { mutableIntStateOf(-1) }
     LaunchedEffect(Unit) { Speaker.speak(q.w.en) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Prompt("מה הפירוש בעברית?")
-        WordCard(q.w.en, english = true)
+        val byEar = q.type == DicType.LISTEN_MEANING
+        if (byEar) {
+            Prompt("רק לשמוע! איזו מילה שמעת? בחרי את הפירוש:")
+            Text(
+                "🔊 לשמוע שוב", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Purple)
+                    .clickable { Speaker.speak(q.w.en) }.padding(vertical = 18.dp),
+            )
+        } else {
+            Prompt("מה הפירוש בעברית?")
+            WordCard(q.w.en, english = true)
+        }
         val answer = q.options.indexOf(q.w)
         OptionGrid(q.options.map { it.he }, answer, chosen, false) { chosen = it; Stats.picked(q.options[it].he) }
         if (chosen >= 0) {
             val ok = chosen == answer
             val miss = Store.miss(10)
             DicResult(ok, 3, q.w)
+            // After answering by ear, she sees the word she heard.
+            if (byEar) WordCard(q.w.en, english = true)
             BigButton("הבא", Purple) { onDone(ok, if (ok) 3 else -miss, true) }
         }
     }
