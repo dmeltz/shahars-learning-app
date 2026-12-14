@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -308,7 +309,7 @@ fun GoodsRegisterDialog(onClose: () -> Unit) {
                 Text("⭐ ${Store.points}", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Orange)
             }
             if (!paid) Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(8.dp)
+                Modifier.fillMaxWidth().heightIn(max = 170.dp).clip(RoundedCornerShape(14.dp)).background(Color.White).padding(8.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -329,14 +330,14 @@ fun GoodsRegisterDialog(onClose: () -> Unit) {
                 }
             }
             if (steps.size > 1 && !done) Text("זה תרגיל גדול, אז פותרים אותו בשלבים קטנים 👇", fontSize = 14.sp, color = Ink)
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 110.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (!paid) steps.take(at).forEach { st ->
                     CompositionLocalProviderLtr { Text("✓ ${st.q} = ${st.a}", fontSize = 16.sp, color = Green, fontWeight = FontWeight.Bold) }
                 }
             }
             if (!done) {
                 val st = steps[at]
-                if (steps.size > 1) Text("שלב ${at + 1} מתוך ${steps.size}", fontSize = 13.sp, color = Ink)
+                if (steps.size > 1) Text("שלב ${at + 1} מתוך ${steps.size} · אפשר גם לכתוב ישר את התוצאה הסופית", fontSize = 13.sp, color = Ink)
                 CompositionLocalProviderLtr {
                     Text("${st.q} = ${typed.ifEmpty { "?" }}", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 }
@@ -349,8 +350,9 @@ fun GoodsRegisterDialog(onClose: () -> Unit) {
                     onOk = {
                         val n = typed.toIntOrNull() ?: return@Keypad
                         typed = ""
-                        if (n == st.a) {
-                            at++
+                        // The final result straight away is right too (no need for the small steps).
+                        if (n == st.a || n == total) {
+                            at = if (n == st.a) at + 1 else steps.size
                             misses = 0
                             line = if (at < steps.size) "Right! ✓ עכשיו השלב הבא" else null
                             if (at >= steps.size) { if (Shops.pay()) { paidTotal = total; paid = true } else broke = true }
