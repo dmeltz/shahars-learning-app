@@ -5,11 +5,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -485,7 +488,8 @@ fun RegisterDialog(onClose: () -> Unit) {
                 Text("⭐ ${Store.points}", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Orange)
             }
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(8.dp),
+                Modifier.fillMaxWidth().heightIn(max = 160.dp).clip(RoundedCornerShape(14.dp)).background(Color.White)
+                    .verticalScroll(rememberScrollState()).padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 meal.want.forEach { id ->
@@ -497,14 +501,14 @@ fun RegisterDialog(onClose: () -> Unit) {
                 }
             }
             if (steps.size > 1 && !done) Text("זה תרגיל גדול, אז פותרים אותו בשלבים קטנים 👇", fontSize = 14.sp, color = Ink)
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 110.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 steps.take(at).forEach { st ->
                     CompositionLocalProviderLtr { Text("✓ ${st.q} = ${st.a}", fontSize = 16.sp, color = Green, fontWeight = FontWeight.Bold) }
                 }
             }
             if (!done) {
                 val st = steps[at]
-                if (steps.size > 1) Text("שלב ${at + 1} מתוך ${steps.size}", fontSize = 13.sp, color = Ink)
+                if (steps.size > 1) Text("שלב ${at + 1} מתוך ${steps.size} · אפשר גם לכתוב ישר את התוצאה הסופית", fontSize = 13.sp, color = Ink)
                 CompositionLocalProviderLtr {
                     Text("${st.q} = ${typed.ifEmpty { "?" }}", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 }
@@ -517,8 +521,9 @@ fun RegisterDialog(onClose: () -> Unit) {
                     onOk = {
                         val n = typed.toIntOrNull() ?: return@Keypad
                         typed = ""
-                        if (n == st.a) {
-                            at++
+                        // The final result straight away is right too (no need for the small steps).
+                        if (n == st.a || n == total) {
+                            at = if (n == st.a) at + 1 else steps.size
                             misses = 0
                             line = if (at < steps.size) "Right! ✓ ${Store.g("עכשיו השלב הבא", "עכשיו השלב הבא")}" else null
                             if (at >= steps.size) {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -16,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -44,8 +46,9 @@ import org.json.JSONObject
  * today (science, English, ...), the friend goes to its own office and sits down at the computer,
  * and the computer window shows what there is to practice. Points earned at work are not paid at
  * once: they are the salary. On the way out the boss asks how much the kid has earned, as a math
- * exercise made from what they did at work (right answers × points + bonuses). A big exercise is
- * split into small, easy steps. Solve it and the money (points) is yours.
+ * exercise made from what they did at work (right answers × points + bonuses). The salary is
+ * split into separate small exercises, each paid as soon as it is solved; one with steps can also
+ * be answered straight away with its result.
  *
  * Saved in the kid's game ("work" in prefs), so it is synced like everything else.
  */
@@ -239,10 +242,19 @@ object Office {
         go = t.screen
     }
 
-    /** Pay day is done: the salary goes into the kid's points. */
-    fun pay() {
-        val n = owed
-        Store.points += n
+    /** One exercise of the salary is solved: its money goes into the kid's points at once. */
+    fun payPart(p: PayPart) {
+        for ((v, c) in p.uses) {
+            val left = (answers[v] ?: 0) - c
+            if (left > 0) answers[v] = left else answers.remove(v)
+        }
+        for (b in p.bonus) bonuses.remove(b)
+        Store.points += p.total
+        Store.save()
+    }
+
+    /** All of the salary is paid. */
+    fun paidAll(n: Int) {
         answers.clear()
         bonuses.clear()
         Store.save()
@@ -268,58 +280,50 @@ object Office {
         "עוד קצת ויש הפסקת קפה ☕",
     )
 
-    // ---------- Pay day: the exercise ----------
-    /** The whole exercise in one line: "12 × 5 + 4 × 3 + 25". */
-    fun expression(): String {
-        val parts = answers.entries.sortedByDescending { it.key }.map { (v, n) -> if (n == 1) "$v" else "$n × $v" } + bonuses.map { "$it" }
-        return parts.joinToString(" + ")
-    }
-
-    /** The payslip, line by line (for the dialog). */
-    fun payslip(): List<String> =
-        answers.entries.sortedByDescending { it.key }.map { (v, n) -> "✅ $n ${if (n == 1) "תשובה נכונה" else "תשובות נכונות"} × $v ₪" } +
-            bonuses.map { "🎁 בונוס על סיבוב שלם: $it ₪" }
-
+    // ---------- Pay day: the exercises ----------
     /**
-     * The exercise as small steps (each easy on its own; the last one's answer is the salary).
-     * Multiplications with many answers are split into tens and ones; for Tomer (2nd grade) an
-     * addition that is not of round numbers is split into adding the tens, then the ones.
+     * The salary as separate small exercises, each paid as soon as it is solved: every few right
+     * answers of the same points are one multiplication (Tomer: up to 5, Shahar: up to 10), and the
+     * end-of-round bonuses are added two at a time (a single one goes with the smallest exercise).
+     * An exercise with more than one step can still be answered at once with its result.
      */
-    fun steps(): List<PayStep> {
-        val young = Store.isTomer
-        val out = mutableListOf<PayStep>()
-        val terms = mutableListOf<Int>()
-        for ((v, n) in answers.entries.sortedByDescending { it.key }) {
-            if (n == 1) { terms.add(v); continue }
-            val big = if (young) n * v > 100 && n > 10 else n > 10 && v >= 10
-            if (big) {
-                val tens = n / 10 * 10
-                val ones = n % 10
-                out.add(PayStep("$tens × $v", tens * v, "$tens פעמים $v: ${n / 10} × $v ואז מוסיפים 0"))
-                if (ones > 0) {
-                    out.add(PayStep("$ones × $v", ones * v, "$v + ".repeat(ones - 1) + "$v"))
-                    out.add(PayStep("${tens * v} + ${ones * v}", n * v, "${tens * v} ועוד ${ones * v}"))
-                }
-            } else out.add(PayStep("$n × $v", n * v, if (n <= 5) "$v + ".repeat(n - 1) + "$v" else "$n פעמים $v"))
-            terms.add(n * v)
-        }
-        terms.addAll(bonuses)
-        var sum = terms.firstOrNull() ?: 0
-        for (t in terms.drop(1)) {
-            if (young && t >= 10 && t % 10 != 0 && sum % 10 != 0) {
-                val tens = t / 10 * 10
-                out.add(PayStep("$sum + $tens", sum + tens, "מוסיפים $tens: ${tens / 10} עשרות"))
-                sum += tens
-                out.add(PayStep("$sum + ${t % 10}", sum + t % 10, "סופרים עוד ${t % 10}"))
-                sum += t % 10
-            } else {
-                out.add(PayStep("$sum + $t", sum + t, "קודם העשרות, אחר כך האחדות"))
-                sum += t
+    fun parts(): List<PayPart> {
+        val most = if (Store.isTomer) 5 else 10
+        val out = mutableListOf<PayPart>()
+        for ((v, n) in answers.entries.sortedByDescending { it.key }.map { it.key to it.value }) {
+            var left = n
+            while (left > 0) {
+                val c = minOf(most, left)
+                out.add(PayPart(listOf(c to v), emptyList()))
+                left -= c
             }
         }
-        // Just one number: still a question (how much is it?).
-        if (out.isEmpty()) out.add(PayStep(expression(), owed, "זה כל מה שהרווחת"))
+        val bs = bonuses.toList()
+        bs.chunked(2).forEach { pair ->
+            if (pair.size == 2) out.add(PayPart(pair.map { 1 to it }, pair))
+            else {
+                val b = pair[0]
+                val i = out.indices.filter { out[it].bonus.isEmpty() }.minByOrNull { out[it].total }
+                if (i == null) out.add(PayPart(listOf(1 to b), listOf(b)))
+                else out[i] = PayPart(out[i].terms + (1 to b), listOf(b))
+            }
+        }
         return out
+    }
+}
+
+/**
+ * One separate exercise of the salary. [terms]: (how many, points); [bonus]: the bonuses in it.
+ * Its steps are small and easy; typing the whole result at once is fine too.
+ */
+class PayPart(val terms: List<Pair<Int, Int>>, val bonus: List<Int>) {
+    val total = terms.sumOf { (n, v) -> n * v }
+    /** The right answers it pays for: (points, how many). */
+    val uses: List<Pair<Int, Int>> = terms.dropLast(bonus.size).map { (n, v) -> v to n }
+    val expr = terms.joinToString(" + ") { (n, v) -> if (n > 1 || bonus.isEmpty() && terms.size == 1) "$n × $v" else "$v" }
+    val steps: List<PayStep> = payStepsOf(terms).ifEmpty {
+        val (n, v) = terms.first()
+        listOf(PayStep(expr, total, if (n == 1 && bonus.isEmpty()) "פעם אחת $v זה $v" else "זה הבונוס"))
     }
 }
 
@@ -358,20 +362,32 @@ fun ComputerDialog(onClose: () -> Unit) {
     }
 }
 
-/** Pay day with the boss: work out the salary (in small steps when it is big), then get it. */
+/**
+ * Pay day with the boss: the salary as separate small exercises. Each exercise solved pays its
+ * money at once; an exercise with steps can be answered straight away with its result.
+ */
 @Composable
 fun PaydayDialog(onClose: () -> Unit) {
-    val steps = remember { Office.steps() }
-    val total = remember { Office.owed }
-    val expr = remember { Office.expression() }
-    val slip = remember { Office.payslip() }
+    val parts = remember { Office.parts() }
+    var part by remember { mutableIntStateOf(0) }
     var at by remember { mutableIntStateOf(0) }
     var typed by remember { mutableStateOf("") }
     var misses by remember { mutableIntStateOf(0) }
     var line by remember { mutableStateOf<String?>(null) }
-    var paid by remember { mutableStateOf(false) }
+    var got by remember { mutableIntStateOf(0) }
+    val paid = part >= parts.size
     val boss = ALL_BUDDIES.firstOrNull { it.id == "manager_g" }
-    val done = at >= steps.size
+    if (parts.isEmpty()) { LaunchedEffect(Unit) { onClose() }; return }
+    fun solved() {
+        val p = parts[part]
+        Office.payPart(p)
+        got += p.total
+        part++
+        at = 0
+        misses = 0
+        line = if (part < parts.size) "נכון! +${p.total} ₪ 💰 עכשיו התרגיל הבא" else null
+        if (part >= parts.size) Office.paidAll(got)
+    }
     Dialog(onDismissRequest = { if (paid) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.92f).clip(RoundedCornerShape(24.dp)).background(Color(0xFFFFFBEA))
@@ -379,33 +395,48 @@ fun PaydayDialog(onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (boss != null) Image(painterResource(if (paid) boss.cheer else boss.happy), contentDescription = boss.he, modifier = Modifier.size(54.dp))
+                if (boss != null) Image(painterResource(if (paid) boss.cheer else boss.happy), contentDescription = boss.he, modifier = Modifier.size(48.dp))
                 Text(
-                    if (paid) "כל הכבוד! הנה המשכורת שלך 💰" else "יום משכורת! כמה שקלים מגיעים לך?",
-                    fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f),
+                    if (paid) "כל הכבוד! הנה המשכורת שלך 💰" else "יום משכורת! על כל תרגיל מקבלים את הכסף",
+                    fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f),
                 )
+                Text("💰 $got ₪", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Green)
             }
+            // All the exercises: the ones paid, the one now, the ones still waiting (scrolls when there are many).
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(8.dp),
+                Modifier.fillMaxWidth().heightIn(max = 120.dp).clip(RoundedCornerShape(14.dp)).background(Color.White)
+                    .verticalScroll(rememberScrollState()).padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text("🧾 מה עשית היום בעבודה:", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Purple)
-                slip.forEach { Text(it, fontSize = 15.sp, color = Ink) }
-                CompositionLocalProviderLtr { Text("$expr = ${if (done) "$total" else "?"}", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Purple) }
-            }
-            if (steps.size > 1 && !paid) {
-                Text("זה תרגיל גדול, אז פותרים אותו בשלבים קטנים 👇", fontSize = 14.sp, color = Ink)
-            }
-            // The steps already solved.
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                steps.take(at).forEach { s ->
-                    CompositionLocalProviderLtr { Text("✓ ${s.q} = ${s.a}", fontSize = 16.sp, color = Green, fontWeight = FontWeight.Bold) }
+                parts.forEachIndexed { i, p ->
+                    CompositionLocalProviderLtr {
+                        Text(
+                            when {
+                                i < part -> "✓ ${p.expr} = ${p.total} ₪"
+                                i == part -> "👉 ${p.expr} = ?"
+                                else -> "• ${p.expr}"
+                            } + if (p.bonus.isNotEmpty()) "  🎁" else "",
+                            fontSize = 15.sp, fontWeight = if (i == part) FontWeight.Bold else FontWeight.Normal,
+                            color = if (i < part) Green else if (i == part) Purple else Ink,
+                        )
+                    }
                 }
             }
-            if (!done) {
-                val s = steps[at]
-                if (steps.size > 1) Text("שלב ${at + 1} מתוך ${steps.size}", fontSize = 13.sp, color = Ink)
-                CompositionLocalProviderLtr { Text("${s.q} = ${typed.ifEmpty { "?" }}", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center) }
+            if (!paid) {
+                val p = parts[part]
+                val s = p.steps[at]
+                Text(
+                    "תרגיל ${part + 1} מתוך ${parts.size}" + if (p.bonus.isNotEmpty()) " · 🎁 עם בונוס על סיבוב שלם" else "",
+                    fontSize = 14.sp, color = Ink, fontWeight = FontWeight.Bold,
+                )
+                if (p.steps.size > 1) {
+                    CompositionLocalProviderLtr { Text("${p.expr} = ?", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Purple) }
+                    p.steps.take(at).forEach { d ->
+                        CompositionLocalProviderLtr { Text("✓ ${d.q} = ${d.a}", fontSize = 15.sp, color = Green, fontWeight = FontWeight.Bold) }
+                    }
+                    Text("שלב ${at + 1} מתוך ${p.steps.size} · אפשר גם לכתוב ישר את התוצאה", fontSize = 13.sp, color = Ink)
+                }
+                CompositionLocalProviderLtr { Text("${s.q} = ${typed.ifEmpty { "?" }}", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
                 line?.let { Text(it, fontSize = 15.sp, color = Orange, fontWeight = FontWeight.Bold) }
                 if (misses >= 2) Text("💡 ${s.hint}", fontSize = 15.sp, color = Blue, fontWeight = FontWeight.Bold)
                 if (misses >= 4) Text("התשובה היא ${s.a}. ${Store.g("הקלידי", "הקלד")} אותה ✍️", fontSize = 15.sp, color = Blue)
@@ -418,8 +449,11 @@ fun PaydayDialog(onClose: () -> Unit) {
                         if (n == s.a) {
                             at++
                             misses = 0
-                            line = if (at < steps.size) "נכון! ✓ עכשיו השלב הבא" else null
-                            if (at >= steps.size) { Office.pay(); paid = true }
+                            if (at >= p.steps.size) solved() else line = "נכון! ✓ עכשיו השלב הבא"
+                        } else if (n == p.total) {
+                            // Straight to the result, without the small steps.
+                            solved()
+                            if (line != null) line = "ישר לתוצאה! 🚀 " + line
                         } else {
                             misses++
                             line = "לא בדיוק 🙂 ${Store.g("נסי", "נסה")} שוב"
@@ -428,7 +462,7 @@ fun PaydayDialog(onClose: () -> Unit) {
                     modifier = Modifier.weight(1f),
                 )
             } else {
-                Text("💰 +$total ₪ = +$total ⭐", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Green, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                Text("💰 +$got ₪ = +$got ⭐", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Green, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 Text("עכשיו יש לך ⭐ ${Store.points}", fontSize = 18.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                 BigButton("תודה! 👋", Orange, onClick = onClose)
