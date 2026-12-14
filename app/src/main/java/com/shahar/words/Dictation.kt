@@ -68,55 +68,56 @@ val SHAHAR_DICTATION: Long = LocalDate.of(2026, 12, 18).toEpochDay()
 data class DicWord(val en: String, val he: String, val alsoHe: List<String>, val sentences: List<Pair<String, String>>)
 
 val DIC_WORDS = listOf(
+    // Only the simplest sentences (Daniel): short statements, no questions.
     DicWord("practice", "להתאמן", listOf("לתרגל", "אימון", "תרגול", "מתאמן", "מתאמנת", "מתרגל", "מתרגלת", "התאמנות"), listOf(
         "I practice English every day." to "אני מתאמנת באנגלית כל יום.",
-        "We practice football after school." to "אנחנו מתאמנים בכדורגל אחרי בית הספר.",
-        "I need to practice the piano." to "אני צריכה להתאמן בפסנתר.",
+        "We practice football." to "אנחנו מתאמנים בכדורגל.",
+        "She likes to practice." to "היא אוהבת להתאמן.",
     )),
     DicWord("problem", "בעיה", listOf("בעייה", "הבעיה"), listOf(
-        "I have a problem with my homework." to "יש לי בעיה עם שיעורי הבית.",
-        "Can you help me with this problem?" to "את יכולה לעזור לי עם הבעיה הזאת?",
-        "There is a problem with my bike." to "יש בעיה עם האופניים שלי.",
+        "I have a problem." to "יש לי בעיה.",
+        "This is a big problem." to "זאת בעיה גדולה.",
+        "We have no problem." to "אין לנו בעיה.",
     )),
     DicWord("country", "מדינה", listOf("ארץ", "המדינה"), listOf(
         "Israel is a small country." to "ישראל היא מדינה קטנה.",
-        "What country are you from?" to "מאיזו מדינה את?",
-        "I want to visit a new country." to "אני רוצה לבקר במדינה חדשה.",
+        "I love my country." to "אני אוהבת את המדינה שלי.",
+        "This country is very big." to "המדינה הזאת מאוד גדולה.",
     )),
     DicWord("prepare", "להתכונן", listOf("להכין", "מתכונן", "מתכוננת", "התכוננות", "הכנה"), listOf(
         "I prepare for the test." to "אני מתכוננת למבחן.",
-        "We prepare sandwiches for the trip." to "אנחנו מכינים כריכים לטיול.",
-        "Mom and I prepare dinner." to "אמא ואני מכינות ארוחת ערב.",
+        "We prepare for the trip." to "אנחנו מתכוננים לטיול.",
+        "I prepare my bag." to "אני מכינה את התיק שלי.",
     )),
     DicWord("interesting", "מעניין", listOf("מעניינת", "מעניינים", "מעניינות"), listOf(
-        "This book is very interesting." to "הספר הזה מאוד מעניין.",
-        "The movie was interesting." to "הסרט היה מעניין.",
-        "Science is an interesting subject." to "מדעים הוא מקצוע מעניין.",
+        "The book is interesting." to "הספר מעניין.",
+        "This movie is very interesting." to "הסרט הזה מאוד מעניין.",
+        "Science is interesting." to "מדעים זה מעניין.",
     )),
     DicWord("tomorrow", "מחר", listOf(), listOf(
         "I have a test tomorrow." to "יש לי מבחן מחר.",
-        "See you tomorrow!" to "נתראה מחר!",
         "Tomorrow is Friday." to "מחר יום שישי.",
+        "We go to the park tomorrow." to "אנחנו הולכים לפארק מחר.",
     )),
     DicWord("adult", "מבוגר", listOf("מבוגרת", "מבוגרים", "אדם מבוגר", "בוגר"), listOf(
         "My dad is an adult." to "אבא שלי מבוגר.",
-        "An adult must come with the children." to "מבוגר חייב לבוא עם הילדים.",
-        "This movie is for adults." to "הסרט הזה למבוגרים.",
+        "My mom is an adult." to "אמא שלי מבוגרת.",
+        "The teacher is an adult." to "המורה מבוגרת.",
     )),
     DicWord("right", "נכון", listOf("נכונה", "צודק", "צודקת", "ימין", "ימינה"), listOf(
         "Your answer is right." to "התשובה שלך נכונה.",
-        "You are right!" to "את צודקת!",
-        "Is this the right answer?" to "זו התשובה הנכונה?",
+        "You are right." to "את צודקת.",
+        "This is the right answer." to "זאת התשובה הנכונה.",
     )),
     DicWord("neighbor", "שכן", listOf("שכנה", "שכנים", "השכן"), listOf(
-        "My neighbor has a big dog." to "לשכן שלי יש כלב גדול.",
-        "Our neighbor is very nice." to "השכנה שלנו מאוד נחמדה.",
-        "I play with my neighbor after school." to "אני משחקת עם השכנה שלי אחרי בית הספר.",
+        "My neighbor has a dog." to "לשכן שלי יש כלב.",
+        "My neighbor is nice." to "השכנה שלי נחמדה.",
+        "I play with my neighbor." to "אני משחקת עם השכנה שלי.",
     )),
     DicWord("prize", "פרס", listOf("הפרס", "פרסים"), listOf(
-        "She won a prize." to "היא זכתה בפרס.",
-        "The first prize is a bike." to "הפרס הראשון הוא אופניים.",
-        "I got a prize for my drawing." to "קיבלתי פרס על הציור שלי.",
+        "I won a prize." to "זכיתי בפרס.",
+        "She got a prize." to "היא קיבלה פרס.",
+        "The prize is a bike." to "הפרס הוא אופניים.",
     )),
 )
 
@@ -125,19 +126,19 @@ enum class DicSkill(val key: String, val title: String) {
     SPELL("sp", "איות"), MEANING("he", "פירוש"), SENTENCE("sn", "משפט"),
 }
 
-enum class DicType { COPY, LETTERS, LISTEN, FROM_HE, MEANING_PICK, MEANING_TYPE, ORDER, FILL, OWN }
+enum class DicType { COPY, LETTERS, LISTEN, FROM_HE, MEANING_PICK, MEANING_TYPE, ORDER, FILL, PART, OWN }
 
-data class DicQ(val w: DicWord, val skill: DicSkill, val type: DicType, val sentence: Int = 0, val options: List<DicWord> = emptyList())
+data class DicQ(val w: DicWord, val skill: DicSkill, val type: DicType, val sentence: Int = 0, val options: List<DicWord> = emptyList(), val gap: Int = 1)
 
 fun dicKey(w: DicWord, s: DicSkill) = "dic:${s.key}:${w.en}"
 fun dicLevel(w: DicWord, s: DicSkill) = Store.levels[dicKey(w, s)] ?: 0
-/** Known: spelling and meaning 3 right in a row, a sentence 2. */
-fun dicKnown(w: DicWord, s: DicSkill) = dicLevel(w, s) >= (if (s == DicSkill.SENTENCE) 2 else 3)
+/** Known: 3 right in a row (a sentence goes up in steps: 1 missing word, 2, 3, then the whole sentence). */
+fun dicKnown(w: DicWord, s: DicSkill) = dicLevel(w, s) >= 3
 fun dicReady(w: DicWord) = DicSkill.entries.all { dicKnown(w, it) }
 fun dicReadyCount() = DIC_WORDS.count { dicReady(it) }
 
 /** How well she knows a word-skill, 0 (new) .. 1 (known). */
-private fun dicScore(w: DicWord, s: DicSkill) = minOf(dicLevel(w, s).toDouble() / (if (s == DicSkill.SENTENCE) 2 else 3), 1.0)
+private fun dicScore(w: DicWord, s: DicSkill) = minOf(dicLevel(w, s).toDouble() / 3, 1.0)
 
 /** Her weakest words right now (for the boss). */
 fun dicWeakest(n: Int = 3): List<DicWord> =
@@ -157,7 +158,12 @@ private fun typeFor(w: DicWord, s: DicSkill): DicType {
             else -> listOf(DicType.LISTEN, DicType.LISTEN, DicType.FROM_HE).random()
         }
         DicSkill.MEANING -> if (l < 2) DicType.MEANING_PICK else listOf(DicType.MEANING_TYPE, DicType.MEANING_TYPE, DicType.MEANING_PICK).random()
-        DicSkill.SENTENCE -> if (l == 0) DicType.ORDER else listOf(DicType.FILL, DicType.ORDER, DicType.FILL).random()
+        // Sentences in steps (Daniel): one missing word, then two, then three, and only then the whole sentence.
+        DicSkill.SENTENCE -> when (l) {
+            0 -> DicType.FILL
+            1, 2 -> DicType.PART
+            else -> listOf(DicType.ORDER, DicType.ORDER, DicType.FILL).random()
+        }
     }
 }
 
@@ -181,9 +187,11 @@ fun buildDicRound(n: Int = 10): List<DicQ> {
     val qs = picked.map { (w, s) ->
         val t = typeFor(w, s)
         val opts = if (t == DicType.MEANING_PICK) (DIC_WORDS.filter { it != w }.shuffled().take(3) + w).shuffled() else emptyList()
-        DicQ(w, s, t, Random.nextInt(w.sentences.size), opts)
+        DicQ(w, s, t, Random.nextInt(w.sentences.size), opts, gap = if (t == DicType.PART) dicLevel(w, s) + 1 else 1)
     }
-    val own = DIC_WORDS.sortedBy { dicLevel(it, DicSkill.SENTENCE) + Random.nextDouble() * 1.5 }.first()
+    // A sentence of her own only once she can build whole sentences with some word.
+    val own = DIC_WORDS.filter { dicLevel(it, DicSkill.SENTENCE) >= 3 }
+        .minByOrNull { dicLevel(it, DicSkill.SENTENCE) + Random.nextDouble() * 1.5 } ?: return qs
     return qs + DicQ(own, DicSkill.SENTENCE, DicType.OWN)
 }
 
@@ -300,6 +308,7 @@ fun DicQuestion(q: DicQ, onDone: (ok: Boolean, pts: Int, levelUp: Boolean) -> Un
         DicType.MEANING_TYPE -> DicMeaningType(q, onDone)
         DicType.ORDER -> DicOrder(q, onDone)
         DicType.FILL -> DicFill(q, onDone)
+        DicType.PART -> DicPart(q, onDone)
         DicType.OWN -> DicOwn(q, onDone)
     }
 }
@@ -571,6 +580,66 @@ private fun SentenceCard(en: String) {
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
                 .clickable { Speaker.speak(en) }.padding(12.dp),
         )
+    }
+}
+
+/** A sentence with a few words missing (the list word and the ones next to it): tap them into place. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DicPart(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val (en, he) = q.w.sentences[q.sentence]
+    val all = remember { tilesOf(en) }
+    val form = dicFormIn(q.w, en) ?: q.w.en
+    val at = remember { all.indexOfFirst { it.contains(form) }.coerceAtLeast(0) }
+    val k = minOf(q.gap, all.size - 1)
+    val start = remember { (at - Random.nextInt(k)).coerceIn(0, all.size - k) }
+    val missing = all.subList(start, start + k)
+    val tiles = remember {
+        val others = DIC_WORDS.filter { it != q.w }.flatMap { o -> o.sentences.flatMap { tilesOf(it.first) } }
+            .map { it.trimEnd('.', '!', '?') }.filter { o -> missing.none { it.trimEnd('.', '!', '?').equals(o, true) } }.distinct().shuffled().take(2)
+        (missing.withIndex().toList() + others.mapIndexed { i, o -> IndexedValue(100 + i, o) }).shuffled()
+    }
+    val used = remember { mutableStateListOf<Int>() }
+    var result by remember { mutableStateOf<Boolean?>(null) }
+    val filled = used.map { i -> tiles.first { it.index == i }.value }
+    val shown = (all.take(start) + List(k) { j -> filled.getOrNull(j) ?: "____" } + all.drop(start + k)).joinToString(" ")
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Prompt(if (k == 2) "חסרות 2 מילים במשפט. לחצי עליהן לפי הסדר:" else "חסרות $k מילים במשפט. לחצי עליהן לפי הסדר:")
+        Text("💬 $he", fontSize = 18.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                shown, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).padding(12.dp),
+            )
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                tiles.forEach { (i, t) ->
+                    val taken = i in used
+                    Text(
+                        t, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                        color = if (taken) Color.LightGray else Ink,
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (taken) Color(0xFFF0F0F0) else MarkBg)
+                            .border(2.dp, Purple.copy(alpha = if (taken) 0.1f else 0.5f), RoundedCornerShape(12.dp))
+                            .clickable(enabled = !taken && result == null && used.size < k) { used.add(i) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+        val r = result
+        if (r == null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BigButton("⌫ מחיקה", Orange, Modifier.weight(1f), enabled = used.isNotEmpty()) { used.removeAt(used.size - 1) }
+                BigButton("בדיקה ✓", Green, Modifier.weight(1f), enabled = used.size == k) {
+                    Stats.picked(shown)
+                    result = filled == missing
+                    Speaker.speak(en)
+                }
+            }
+        } else {
+            DicResult(r, 4, q.w)
+            if (!r) SentenceCard(en)
+            BigButton("הבא", Purple) { onDone(r, if (r) 4 else 0, true) }
+        }
     }
 }
 
