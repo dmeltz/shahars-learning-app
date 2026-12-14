@@ -347,8 +347,26 @@ object Store {
 
     fun scienceDays(): Long = SHAHAR_SCIENCE_EXAM - today()
 
-    /** The science test is still ahead (or today). */
-    val scienceSoon: Boolean get() = hasScience && scienceDays() >= 0
+    /** The science test is still ahead (it was on 14.12; from that day on it is over and the dictation leads). */
+    val scienceSoon: Boolean get() = hasScience && scienceDays() > 0
+
+    fun dictationDays(): Long = SHAHAR_DICTATION - today()
+
+    /** Shahar's English dictation (Dictation.kt) is still ahead, or today. */
+    val dictationSoon: Boolean get() = !isTomer && dictationDays() >= 0
+
+    /** The dictation leads the countdowns (no earlier test ahead). */
+    val dictationLeads: Boolean get() = dictationSoon && !scienceSoon && (!hasExam || daysUntilExam() < 0)
+
+    fun dictationText(): String {
+        val d = dictationDays()
+        return when {
+            d < 0 -> "ההכתבה באנגלית מאחורייך! 🎉"
+            d == 0L -> "ההכתבה באנגלית היום! בהצלחה 🍀"
+            d == 1L -> "ההכתבה באנגלית מחר! 💪"
+            else -> "עוד $d ימים להכתבה באנגלית"
+        }
+    }
 
     /** The English countdown is over (or there is none), so the science test leads the countdowns. */
     val scienceLeads: Boolean get() = scienceSoon && (!hasExam || daysUntilExam() < 0)
@@ -365,6 +383,7 @@ object Store {
 
     fun daysText(): String {
         if (scienceLeads) return scienceText()
+        if (dictationLeads) return dictationText()
         if (!hasExam) return g("בואי נלמד אנגלית! 🚀", "בוא נלמד אנגלית! 🚀")
         val d = daysUntilExam()
         return when {
