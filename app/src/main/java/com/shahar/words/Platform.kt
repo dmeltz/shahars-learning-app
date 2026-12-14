@@ -94,6 +94,7 @@ object Reminder {
             .setContentText(
                 if (Store.prepFirst) "בוא נתאמן למבחן ונאסוף נקודות ⭐"
                 else if (Store.scienceLeads) "בואי לתרגל מדעים ולאסוף נקודות 🔬⭐"
+                else if (Store.dictationLeads) "בואי להתאמן להכתבה ולאסוף נקודות 📝⭐"
                 else Store.g("בואי לתרגל כמה מילים ולאסוף נקודות ⭐", "בוא לתרגל כמה מילים ולאסוף נקודות ⭐")
             )
             .setContentIntent(practiceIntent(ctx))
@@ -107,7 +108,7 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
     override fun doWork(): Result {
         Store.init(applicationContext)
         WordsWidget.updateAll(applicationContext)
-        if (!Store.practicedToday() && (!Store.hasExam || Store.daysUntilExam() >= 0 || Store.scienceSoon)) {
+        if (!Store.practicedToday() && (!Store.hasExam || Store.daysUntilExam() >= 0 || Store.scienceSoon || Store.dictationSoon)) {
             Reminder.show(applicationContext)
         }
         return Result.success()
@@ -126,8 +127,12 @@ class WordsWidget : AppWidgetProvider() {
             Store.init(ctx)
             val v = RemoteViews(ctx.packageName, R.layout.widget)
             val sci = Store.scienceLeads
-            val d = if (sci) Store.scienceDays() else Store.daysUntilExam()
+            val dic = Store.dictationLeads
+            val d = if (sci) Store.scienceDays() else if (dic) Store.dictationDays() else Store.daysUntilExam()
             val (num, label) = when {
+                dic && d == 0L -> "🍀" to "ההכתבה היום!"
+                dic && d == 1L -> "1" to "יום להכתבה"
+                dic -> "$d" to "ימים להכתבה" 
                 sci && d == 0L -> "🍀" to "המבחן במדעים היום!"
                 sci && d == 1L -> "1" to "יום למבחן במדעים"
                 sci -> "$d" to "ימים למבחן במדעים"

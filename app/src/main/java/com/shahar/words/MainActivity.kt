@@ -73,10 +73,10 @@ val Red = Color(0xFFFF5A5F)
 val Bg = Color(0xFFFFF4FA)
 val Ink = Color(0xFF3A2A4D)
 
-enum class Screen { Home, Practice, House, Shop, Words, Settings, Who, Pick, Phonics, Prep, Parent, Science }
+enum class Screen { Home, Practice, House, Shop, Words, Settings, Who, Pick, Phonics, Prep, Parent, Science, Dictation }
 
 /** The practice screens: only reached from the office computer (work), and they go back there. */
-val WORK_SCREENS = setOf(Screen.Practice, Screen.Phonics, Screen.Prep, Screen.Science)
+val WORK_SCREENS = setOf(Screen.Practice, Screen.Phonics, Screen.Prep, Screen.Science, Screen.Dictation)
 
 class MainActivity : ComponentActivity() {
     private var startPractice by mutableStateOf(false)
@@ -184,6 +184,7 @@ fun App(startPractice: Boolean, onStarted: () -> Unit) {
             Screen.Phonics -> PhonicsScreen(onExit = toWork, onHouse = toWork)
             Screen.Prep -> PrepScreen(onExit = toWork, onHouse = toWork)
             Screen.Science -> ScienceScreen(onExit = toWork, onHouse = toWork)
+            Screen.Dictation -> DictationScreen(onExit = toWork, onHouse = toWork)
         }
         if (Store.profile != null) ReportButton(Modifier.align(Alignment.BottomEnd).padding(10.dp))
     }
@@ -273,6 +274,9 @@ fun HomeScreen(go: (Screen) -> Unit) {
         // Both tests ahead: the English one is in the big card, the science one gets its own line.
         if (Store.scienceSoon && !Store.scienceLeads) {
             Text("🔬 " + Store.scienceText(), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1F8A57), textAlign = TextAlign.Center)
+        }
+        if (Store.dictationSoon) {
+            Text("📝 מוכנה להכתבה: ${dicReadyCount()} מתוך ${DIC_WORDS.size} מילים", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Purple, textAlign = TextAlign.Center)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatBox("⭐ ${Store.points}", "נקודות", Orange, Modifier.weight(1f))

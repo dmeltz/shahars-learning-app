@@ -53,6 +53,7 @@ import org.json.JSONObject
 /** A job the boss can give, and the practice screen it opens. */
 enum class WorkTask(val emoji: String, val title: String, val screen: Screen) {
     SCIENCE("🔬", "מדעים: הכנה למבחן", Screen.Science),
+    DICTATION("📝", "הכתבה באנגלית (18.12)", Screen.Dictation),
     ENGLISH("🔤", "אנגלית", Screen.Practice),
     PHONICS("🔡", "צלילים וקריאה", Screen.Phonics),
     PREP("🧠", "הכנה למבחן המחוננים", Screen.Prep),
@@ -152,6 +153,8 @@ object Office {
         if (Store.prepFirst) { add(WorkTask.PREP); return@buildList }
         // Until the science test (14.12, test day included) the boss gives only science; English comes back after it.
         if (Store.scienceSoon) { add(WorkTask.SCIENCE); return@buildList }
+        // Until Shahar's English dictation (18.12, test day included) the boss gives only dictation practice.
+        if (Store.dictationSoon) { add(WorkTask.DICTATION); return@buildList }
         // Tomer: the one he knows least comes first.
         if (Store.isTomer) addAll(listOf(WorkTask.ENGLISH, WorkTask.PHONICS, WorkTask.PREP).sortedBy { jobScore(it) })
         else add(WorkTask.ENGLISH)
@@ -190,6 +193,10 @@ object Office {
             WorkTask.SCIENCE -> {
                 val topic = sciTopic?.let { " בנושא ${it.emoji} ${it.title}, כי עוד לא תרגלת אותו מספיק" } ?: ""
                 "בוקר טוב ${Store.name}! היום ${Store.g("את מתכוננת", "אתה מתכונן")} למבחן במדעים$topic 🔬 $go למשרד שלך ו$sit מול המחשב"
+            }
+            WorkTask.DICTATION -> {
+                val weak = dicWeakest().joinToString(", ") { it.en }
+                "בוקר טוב ${Store.name}! ביום שישי יש לך הכתבה באנגלית 📝 היום נתאמן על איות, פירוש ומשפטים, בעיקר על $weak. $go למשרד שלך ו$sit מול המחשב"
             }
             WorkTask.ENGLISH -> "בוקר טוב ${Store.name}! היום עובדים על אנגלית 🔤 $go למשרד שלך ו$sit מול המחשב"
             WorkTask.PHONICS -> {
