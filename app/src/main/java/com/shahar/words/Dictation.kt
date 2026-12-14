@@ -126,7 +126,7 @@ enum class DicSkill(val key: String, val title: String) {
     SPELL("sp", "איות"), MEANING("he", "פירוש"), SENTENCE("sn", "משפט"),
 }
 
-enum class DicType { COPY, LETTERS, LISTEN, FROM_HE, MEANING_PICK, MEANING_TYPE, ORDER, FILL, PART, OWN }
+enum class DicType { COPY, LETTERS, LISTEN, FROM_HE, MEANING_PICK, MEANING_TYPE, ORDER, FILL, PART, TRANSLATE, OWN }
 
 data class DicQ(val w: DicWord, val skill: DicSkill, val type: DicType, val sentence: Int = 0, val options: List<DicWord> = emptyList(), val gap: Int = 1)
 
@@ -161,8 +161,8 @@ private fun typeFor(w: DicWord, s: DicSkill): DicType {
         // Sentences in steps (Daniel): one missing word, then two, then three, and only then the whole sentence.
         DicSkill.SENTENCE -> when (l) {
             0 -> DicType.FILL
-            1, 2 -> DicType.PART
-            else -> listOf(DicType.ORDER, DicType.ORDER, DicType.FILL).random()
+            1, 2 -> listOf(DicType.PART, DicType.PART, DicType.TRANSLATE).random()
+            else -> listOf(DicType.ORDER, DicType.ORDER, DicType.FILL, DicType.TRANSLATE).random()
         }
     }
 }
@@ -309,6 +309,7 @@ fun DicQuestion(q: DicQ, onDone: (ok: Boolean, pts: Int, levelUp: Boolean) -> Un
         DicType.ORDER -> DicOrder(q, onDone)
         DicType.FILL -> DicFill(q, onDone)
         DicType.PART -> DicPart(q, onDone)
+        DicType.TRANSLATE -> DicTranslate(q, onDone)
         DicType.OWN -> DicOwn(q, onDone)
     }
 }
@@ -464,6 +465,31 @@ fun DicLetters(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
             DicResult(r, 3, w)
             SpellingShown(w)
             BigButton("הבא", Purple) { onDone(r, if (r) 3 else 0, true) }
+        }
+    }
+}
+
+/** Translate a sentence: read (and hear) it in English, pick the Hebrew. The wrong ones are mostly the word's other sentences, so she must read all of it. */
+@Composable
+fun DicTranslate(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val (en, he) = q.w.sentences[q.sentence]
+    val options = remember {
+        val same = q.w.sentences.map { it.second }.filter { it != he }
+        val other = DIC_WORDS.filter { it != q.w }.random().sentences.random().second
+        (same + other + he).shuffled()
+    }
+    var chosen by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(Unit) { Speaker.speak(en) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Prompt("מה התרגום של המשפט לעברית?")
+        SentenceCard(en)
+        val answer = options.indexOf(he)
+        OptionGrid(options, answer, chosen, false) { chosen = it; Stats.picked(options[it]) }
+        if (chosen >= 0) {
+            val ok = chosen == answer
+            val miss = Store.miss(10)
+            DicResult(ok, 3, q.w)
+            BigButton("הבא", Purple) { onDone(ok, if (ok) 3 else -miss, true) }
         }
     }
 }
