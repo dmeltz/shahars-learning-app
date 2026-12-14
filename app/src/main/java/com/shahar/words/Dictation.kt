@@ -234,11 +234,34 @@ fun DictationScreen(onExit: () -> Unit, onHouse: () -> Unit) {
     var list by rememberSaveable { mutableStateOf(false) }
     var n by rememberSaveable { mutableIntStateOf(0) }
     if (list) {
-        BackHandler { list = false; n++ }
-        DictationList { list = false; n++ }
+        BackHandler { list = false }
+        DictationList { list = false }
         return
     }
-    key(n) { DictationRound(onExit, onHouse, onAgain = { n++ }, onList = { list = true }) }
+    key(n) { DictationRound(onExit, onHouse, onAgain = { DicSession.clear(); n++ }, onList = { list = true }) }
+}
+
+/**
+ * The round in progress, kept outside the screen: it goes on where she was after the word list,
+ * after turning the tablet, or after going back to the office, instead of starting over
+ * (on 14.12 she never finished a round because of that). A new one only after a round is done, or on a new day.
+ */
+object DicSession {
+    var round: List<DicQ>? = null
+    var day = -1L
+    var index by mutableIntStateOf(0)
+    var correct by mutableIntStateOf(0)
+    var earned by mutableIntStateOf(0)
+    var bonus by mutableIntStateOf(0)
+
+    fun current(): List<DicQ> {
+        val r = round
+        if (r != null && index < r.size && day == Store.today() && Store.profile == SHAHAR) return r
+        clear()
+        return buildDicRound().also { round = it; day = Store.today() }
+    }
+
+    fun clear() { round = null; index = 0; correct = 0; earned = 0; bonus = 0 }
 }
 
 @Composable
@@ -259,42 +282,37 @@ fun DictationHeader() {
 
 @Composable
 fun DictationRound(onExit: () -> Unit, onHouse: () -> Unit, onAgain: () -> Unit, onList: () -> Unit) {
-    val round = remember { buildDicRound() }
-    var index by remember { mutableIntStateOf(0) }
-    var correct by remember { mutableIntStateOf(0) }
-    var earned by remember { mutableIntStateOf(0) }
-    var bonus by remember { mutableIntStateOf(0) }
+    val round = remember { DicSession.current() }
+    val ss = DicSession
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         TopBar("📝 הכתבה באנגלית", onExit)
-        if (index < round.size) {
-            if (index == 0) { DictationHeader(); Spacer(Modifier.height(8.dp)) }
+        if (ss.index < round.size) {
+            if (ss.index == 0) { DictationHeader(); Spacer(Modifier.height(8.dp)) }
             LinearProgressIndicator(
-                progress = { index.toFloat() / round.size },
+                progress = { ss.index.toFloat() / round.size },
                 modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)),
                 color = Pink, trackColor = Color.White,
             )
             Text(
-                "שאלה ${index + 1} מתוך ${round.size}   ·   הרווחת ⭐ $earned",
+                "שאלה ${ss.index + 1} מתוך ${round.size}   ·   הרווחת ⭐ ${ss.earned}",
                 fontSize = 15.sp, color = Ink, modifier = Modifier.padding(vertical = 8.dp),
             )
-            val q = round[index]
-            Stats.shown("dictation", "$index: ${q.type} ${q.w.en}")
-            key(index) {
+            val q = round[ss.index]
+            Stats.shown("dictation", "${ss.index}: ${q.type} ${q.w.en}")
+            key(ss.index) {
                 val buddy = remember { randomBuddy() }
                 CompositionLocalProvider(LocalBuddy provides buddy) {
                     DicQuestion(q) { ok, pts, up ->
                         dicRecord(q, ok, pts, up)
-                        if (ok) correct++
-                        earned += pts
-                        if (index + 1 == round.size) bonus = Store.finishSession()
-                        index++
+                        if (ok) ss.correct++
+                        ss.earned += pts
+                        if (ss.index + 1 == round.size) ss.bonus = Store.finishSession()
+                        ss.index++
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            TextButton(onClick = onList, modifier = Modifier.fillMaxWidth()) { Text("📒 רשימת המילים", fontSize = 16.sp) }
         } else {
-            Summary(correct, round.size, earned, bonus, again = onAgain, onHouse = onHouse, onExit = onExit)
+            Summary(ss.correct, round.size, ss.earned, ss.bonus, again = onAgain, onHouse = onHouse, onExit = onExit)
             Spacer(Modifier.height(10.dp))
             BigButton("📒 רשימת המילים והמשפטים", Color(0xFF9A8FB0), onClick = onList)
         }
