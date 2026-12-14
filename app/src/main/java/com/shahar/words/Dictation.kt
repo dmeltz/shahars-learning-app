@@ -157,8 +157,8 @@ private fun typeFor(w: DicWord, s: DicSkill): DicType {
             // Known: mostly the real thing, hear it and write it.
             else -> listOf(DicType.LISTEN, DicType.LISTEN, DicType.FROM_HE).random()
         }
-        // LISTEN_MEANING: only the sound, no text (Daniel), she recognizes the word by ear.
-        DicSkill.MEANING -> if (l < 2) listOf(DicType.MEANING_PICK, DicType.LISTEN_MEANING).random()
+        // First with the text; once she gets it right, by ear only (LISTEN_MEANING, no text) (Daniel).
+        DicSkill.MEANING -> if (l < 2) DicType.MEANING_PICK
             else listOf(DicType.MEANING_TYPE, DicType.MEANING_TYPE, DicType.LISTEN_MEANING).random()
         // Sentences in steps (Daniel): one missing word, then two, then three, and only then the whole sentence.
         DicSkill.SENTENCE -> when (l) {
@@ -386,8 +386,14 @@ fun DicSpell(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Purple)
                         .clickable { Speaker.speak(w.en) }.padding(vertical = 18.dp),
                 )
-                // Like the teacher: the word in a sentence, by ear only (no text).
-                Text(
+                // Like the teacher: the word in a sentence. First with the text (word blanked), once spelling is known by ear only.
+                val sen = w.sentences[q.sentence].first
+                if (dicLevel(w, DicSkill.SPELL) < 3) Text(
+                    "🔊 במשפט: " + sen.replace(dicFormIn(w, sen) ?: w.en, "___"),
+                    fontSize = 16.sp, color = Blue,
+                    modifier = Modifier.fillMaxWidth().clickable { Speaker.speak(sen) }.padding(4.dp),
+                    textAlign = TextAlign.Center,
+                ) else Text(
                     "🔊 לשמוע אותה במשפט", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Blue,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
                         .clickable { Speaker.speak(w.sentences[q.sentence].first) }.padding(10.dp),
