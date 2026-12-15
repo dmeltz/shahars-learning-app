@@ -466,7 +466,7 @@ fun DicSpell(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
             if (!r) Text("כתבת: $text", fontSize = 16.sp, color = Ink, fontFamily = FontFamily.Monospace, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             SpellingShown(w)
             // With the hint it is right, but not yet known: the level stays.
-            BigButton("הבא", Purple) { onDone(r, if (r) pts else 0, !hint) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(r, if (r) pts else 0, !hint) }
         }
     }
 }
@@ -516,7 +516,7 @@ fun DicLetters(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
         } else {
             DicResult(r, 3, w)
             SpellingShown(w)
-            BigButton("הבא", Purple) { onDone(r, if (r) 3 else 0, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(r, if (r) 3 else 0, true) }
         }
     }
 }
@@ -541,7 +541,7 @@ fun DicTranslate(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
             val ok = chosen == answer
             val miss = Store.miss(10)
             DicResult(ok, 3, q.w)
-            BigButton("הבא", Purple) { onDone(ok, if (ok) 3 else -miss, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(ok, if (ok) 3 else -miss, true) }
         }
     }
 }
@@ -572,7 +572,7 @@ fun DicMeaningPick(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
             DicResult(ok, 3, q.w)
             // After answering by ear, she sees the word she heard.
             if (byEar) WordCard(q.w.en, english = true)
-            BigButton("הבא", Purple) { onDone(ok, if (ok) 3 else -miss, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(ok, if (ok) 3 else -miss, true) }
         }
     }
 }
@@ -608,7 +608,7 @@ fun DicMeaningType(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
             DicResult(r, 5, w)
             if (!r) Text("כתבת: $text", fontSize = 16.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             else if (normHe(text) != normHe(w.he)) Text("גם נכון! בדף של המורה כתוב: ${w.he}", fontSize = 16.sp, color = Purple, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-            BigButton("הבא", Purple) { onDone(r, if (r) 5 else 0, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(r, if (r) 5 else 0, true) }
         }
     }
 }
@@ -657,7 +657,7 @@ fun DicOrder(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
         } else {
             DicResult(r, 4, q.w)
             if (!r) SentenceCard(en)
-            BigButton("הבא", Purple) { onDone(r, if (r) 4 else 0, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(r, if (r) 4 else 0, true) }
         }
     }
 }
@@ -728,7 +728,7 @@ fun DicPart(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
         } else {
             DicResult(r, 4, q.w)
             if (!r) SentenceCard(en)
-            BigButton("הבא", Purple) { onDone(r, if (r) 4 else 0, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(r, if (r) 4 else 0, true) }
         }
     }
 }
@@ -783,7 +783,7 @@ fun DicBank(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
                 SpellingShown(w)
             }
             SentenceCard(en)
-            BigButton("הבא", Purple) { onDone(r, if (r) 5 else 0, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(r, if (r) 5 else 0, true) }
         }
     }
 }
@@ -818,7 +818,7 @@ fun DicFill(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
             DicResult(r, 5, q.w)
             if (!r) Text("כתבת: $text", fontSize = 16.sp, color = Ink, fontFamily = FontFamily.Monospace, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             SentenceCard(en)
-            BigButton("הבא", Purple) { onDone(r, if (r) 5 else 0, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(r, if (r) 5 else 0, true) }
         }
     }
 }
@@ -876,7 +876,7 @@ fun DicOwn(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
                 SentenceCard(text.trim())
                 Text("בהכתבה המורה בודקת גם שהמשפט נכון. עוד דוגמאות:", fontSize = 15.sp, color = Purple)
                 w.sentences.take(2).forEach { SentenceCard(it.first) }
-                BigButton("הבא", Purple) { onDone(true, 6, true) }
+                BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(true, 6, true) }
             }
         }
     }
