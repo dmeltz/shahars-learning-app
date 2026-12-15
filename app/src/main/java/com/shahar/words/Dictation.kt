@@ -749,15 +749,16 @@ fun DicBank(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
             )
         }
         Text("💬 $he", fontSize = 19.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-        Text("מחסן מילים:", fontSize = 15.sp, color = Purple, fontWeight = FontWeight.Bold)
+        Text("מחסן מילים (לחיצה משמיעה את המילה):", fontSize = 15.sp, color = Purple, fontWeight = FontWeight.Bold)
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DIC_WORDS.forEach { b ->
-                    // Only to look at: she types the word herself, as in the dictation.
+                    // Tap to hear it (Daniel); she still types the word herself, as in the dictation.
                     Text(
-                        b.en, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink,
+                        "🔊 " + b.en, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink,
                         modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(MarkBg)
                             .border(2.dp, Purple.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .clickable { Speaker.speak(b.en) }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
