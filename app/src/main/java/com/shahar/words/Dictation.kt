@@ -351,8 +351,8 @@ fun DicQuestion(q: DicQ, onDone: (ok: Boolean, pts: Int, levelUp: Boolean) -> Un
         DicType.MEANING_PICK, DicType.LISTEN_MEANING -> DicMeaningPick(q, onDone)
         DicType.MEANING_TYPE -> DicMeaningType(q, onDone)
         DicType.ORDER -> DicOrder(q, onDone)
-        DicType.FILL -> DicFill(q, onDone)
-        DicType.BANK -> DicBank(q, onDone)
+        // Every fill-in-the-missing-word question shows the word bank (Daniel).
+        DicType.FILL, DicType.BANK -> DicBank(q, onDone)
         DicType.PART -> DicPart(q, onDone)
         DicType.TRANSLATE -> DicTranslate(q, onDone)
         DicType.OWN -> DicOwn(q, onDone)
