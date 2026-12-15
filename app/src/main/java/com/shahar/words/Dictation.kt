@@ -126,7 +126,7 @@ enum class DicSkill(val key: String, val title: String) {
     SPELL("sp", "איות"), MEANING("he", "פירוש"), SENTENCE("sn", "משפט"),
 }
 
-enum class DicType { COPY, LETTERS, LISTEN, FROM_HE, MEANING_PICK, LISTEN_MEANING, MEANING_TYPE, ORDER, FILL, PART, TRANSLATE, OWN }
+enum class DicType { COPY, LETTERS, LISTEN, FROM_HE, MEANING_PICK, LISTEN_MEANING, MEANING_TYPE, ORDER, FILL, PART, TRANSLATE, BANK, OWN }
 
 data class DicQ(val w: DicWord, val skill: DicSkill, val type: DicType, val sentence: Int = 0, val options: List<DicWord> = emptyList(), val gap: Int = 1)
 
@@ -173,6 +173,21 @@ private fun typeFor(w: DicWord, s: DicSkill): DicType {
  * A round: 10 word-skills picked by weakness (what she does not know comes up much more, and
  * never the same word twice in a row), then one sentence of her own with her weakest sentence word.
  */
+/** The opening exercise (word bank) is done for a word once she got it right there ("dic:bk:" in levels). */
+fun dicBankDone(w: DicWord) = (Store.levels["dic:bk:${w.en}"] ?: 0) >= 1
+
+/**
+ * A round opens (Daniel) with the word-bank exercise for every word she has not got right there yet:
+ * an English sentence (with its Hebrew) missing one dictation word, all 10 words shown, she types the right one.
+ * Once all 10 are done there, rounds are the usual weakest-first mix.
+ */
+fun buildDicRoundWithBank(): List<DicQ> {
+    val bank = DIC_WORDS.filter { !dicBankDone(it) }.shuffled()
+        .map { DicQ(it, DicSkill.SENTENCE, DicType.BANK, Random.nextInt(it.sentences.size)) }
+    if (bank.size >= 10) return bank
+    return bank + buildDicRound(10 - bank.size)
+}
+
 fun buildDicRound(n: Int = 10): List<DicQ> {
     val pairs = DIC_WORDS.flatMap { w -> DicSkill.entries.map { w to it } }.toMutableList()
     val picked = mutableListOf<Pair<DicWord, DicSkill>>()
@@ -199,7 +214,7 @@ fun buildDicRound(n: Int = 10): List<DicQ> {
 
 /** One answer: the level of that word-skill, and the points (to the salary at work). */
 private fun dicRecord(q: DicQ, ok: Boolean, pts: Int, levelUp: Boolean = true) {
-    val k = dicKey(q.w, q.skill)
+    val k = if (q.type == DicType.BANK) "dic:bk:${q.w.en}" else dicKey(q.w, q.skill)
     val l = Store.levels[k] ?: 0
     Store.levels[k] = if (!ok) maxOf(l - 2, 0) else if (levelUp) minOf(l + 1, 5) else l
     if (!Office.earn(pts)) Store.points = maxOf(0, Store.points + pts)
@@ -258,7 +273,7 @@ object DicSession {
         val r = round
         if (r != null && index < r.size && day == Store.today() && Store.profile == SHAHAR) return r
         clear()
-        return buildDicRound().also { round = it; day = Store.today() }
+        return buildDicRoundWithBank().also { round = it; day = Store.today() }
     }
 
     fun clear() { round = null; index = 0; correct = 0; earned = 0; bonus = 0 }
@@ -328,6 +343,7 @@ fun DicQuestion(q: DicQ, onDone: (ok: Boolean, pts: Int, levelUp: Boolean) -> Un
         DicType.MEANING_TYPE -> DicMeaningType(q, onDone)
         DicType.ORDER -> DicOrder(q, onDone)
         DicType.FILL -> DicFill(q, onDone)
+        DicType.BANK -> DicBank(q, onDone)
         DicType.PART -> DicPart(q, onDone)
         DicType.TRANSLATE -> DicTranslate(q, onDone)
         DicType.OWN -> DicOwn(q, onDone)
@@ -704,6 +720,60 @@ fun DicPart(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
             DicResult(r, 4, q.w)
             if (!r) SentenceCard(en)
             BigButton("הבא", Purple) { onDone(r, if (r) 4 else 0, true) }
+        }
+    }
+}
+
+/** The opening exercise: a sentence missing one dictation word, its Hebrew, and all 10 words in a bank (to look at): she types the right one. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DicBank(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val w = q.w
+    val (en, he) = w.sentences[q.sentence]
+    val form = dicFormIn(w, en) ?: w.en
+    var text by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf<Boolean?>(null) }
+    val check = {
+        if (text.isNotBlank() && result == null) {
+            Stats.picked(text)
+            result = normalize(text) == form.lowercase()
+            Speaker.speak(en)
+        }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Prompt("השלימי את המילה החסרה:")
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                en.replace(form, "_______"), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).padding(12.dp),
+            )
+        }
+        Text("💬 $he", fontSize = 19.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        Text("מחסן מילים:", fontSize = 15.sp, color = Purple, fontWeight = FontWeight.Bold)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DIC_WORDS.forEach { b ->
+                    // Only to look at: she types the word herself, as in the dictation.
+                    Text(
+                        b.en, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink,
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(MarkBg)
+                            .border(2.dp, Purple.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+        EnField(text, result == null, { text = it }, check)
+        val r = result
+        if (r == null) BigButton("בדיקה ✓", Purple, enabled = text.isNotBlank()) { check() }
+        else {
+            DicResult(r, 5, w)
+            if (!r) {
+                Text("כתבת: $text", fontSize = 16.sp, color = Ink, fontFamily = FontFamily.Monospace, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                SpellingShown(w)
+            }
+            SentenceCard(en)
+            BigButton("הבא", Purple) { onDone(r, if (r) 5 else 0, true) }
         }
     }
 }
