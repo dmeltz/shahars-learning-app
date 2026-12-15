@@ -222,7 +222,11 @@ fun MultipleChoice(q: Q, fromEnglish: Boolean, onDone: (Boolean, Int) -> Unit) {
                 fontSize = 22.sp, fontWeight = FontWeight.Bold, color = fg, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(bg)
                     .border(if (marked) 4.dp else 2.dp, if (marked) Purple else Purple.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
-                    .clickable(enabled = picked == null) { selected = opt }
+                    .clickable(enabled = picked == null) {
+                        selected = opt
+                        // Tomer: tapping an English option reads that word out loud.
+                        if (!fromEnglish && Store.isTomer) Speaker.speak(opt.en)
+                    }
                     .padding(vertical = 16.dp, horizontal = 12.dp),
             )
         }

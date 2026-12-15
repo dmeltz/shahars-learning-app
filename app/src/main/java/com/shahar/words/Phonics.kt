@@ -271,7 +271,8 @@ fun buildPhonicsRound(s: PStage, size: Int = 8): List<PQ> {
 
 /**
  * Tomer's "pick the sound" questions: tapping an option plays the sound written on it
- * (SOUND options are Hebrew spellings of the sound, FIRST options are the English letters).
+ * (SOUND options are Hebrew spellings of the sound, FIRST options are the English letters,
+ * HEAR options are English words).
  * Returns null when the option has no sound to play (other kinds, or Shahar).
  */
 fun optionSound(s: PStage, q: PQ, opt: String): String? {
@@ -279,6 +280,8 @@ fun optionSound(s: PStage, q: PQ, opt: String): String? {
     val ph = when (q.kind) {
         PKind.SOUND -> s.items.firstOrNull { it.he == opt }
         PKind.FIRST -> s.items.firstOrNull { it.shown == opt }
+        // Word options (listening question): read the word written on the option.
+        PKind.HEAR -> return opt
         else -> null
     } ?: return null
     return ph.snd.ifEmpty { ph.say }
