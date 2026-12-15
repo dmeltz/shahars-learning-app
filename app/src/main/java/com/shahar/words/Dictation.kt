@@ -182,10 +182,19 @@ fun dicBankDone(w: DicWord) = (Store.levels["dic:bk:${w.en}"] ?: 0) >= 1
  * Once all 10 are done there, rounds are the usual weakest-first mix.
  */
 fun buildDicRoundWithBank(): List<DicQ> {
-    val bank = DIC_WORDS.filter { !dicBankDone(it) }.shuffled()
+    // Mixed with other basic questions (Daniel): at most 6 bank questions a round, the rest are the
+    // usual weakest-first picks (at her level that is copying, letters, meaning with text), taking turns.
+    val bank = DIC_WORDS.filter { !dicBankDone(it) }.shuffled().take(6)
         .map { DicQ(it, DicSkill.SENTENCE, DicType.BANK, Random.nextInt(it.sentences.size)) }
-    if (bank.size >= 10) return bank
-    return bank + buildDicRound(10 - bank.size)
+    val other = buildDicRound(10 - bank.size)
+    val own = other.filter { it.type == DicType.OWN }
+    val rest = other.filter { it.type != DicType.OWN }
+    val mixed = mutableListOf<DicQ>()
+    for (i in 0 until maxOf(bank.size, rest.size)) {
+        bank.getOrNull(i)?.let { mixed.add(it) }
+        rest.getOrNull(i)?.let { mixed.add(it) }
+    }
+    return mixed + own
 }
 
 fun buildDicRound(n: Int = 10): List<DicQ> {
