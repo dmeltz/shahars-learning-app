@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -284,8 +285,8 @@ fun GoodsRegisterDialog(onClose: () -> Unit) {
     val total = things.sumOf { it.price }
     val terms = groups.flatMap { (w, n) -> if (n == 1) w.terms else listOf(n to w.price) }
     val steps = remember(Shops.cart.toList()) { payStepsOf(terms).ifEmpty { listOf(PayStep("${things.firstOrNull()?.price ?: 0}", total, "זה המחיר")) } }
-    var at by remember { mutableIntStateOf(0) }
-    var typed by remember { mutableStateOf("") }
+    var at by rememberSaveable { mutableIntStateOf(0) }
+    var typed by rememberSaveable { mutableStateOf("") }
     var misses by remember { mutableIntStateOf(0) }
     var line by remember { mutableStateOf<String?>(null) }
     var paid by remember { mutableStateOf(false) }
@@ -295,10 +296,34 @@ fun GoodsRegisterDialog(onClose: () -> Unit) {
     if (things.isEmpty() && !paid) { LaunchedEffect(Unit) { onClose() }; return }
     val done = at >= steps.size
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
+        MathFrame(
             Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.92f).clip(RoundedCornerShape(24.dp)).background(Color(0xFFFFF7FB))
                 .border(3.dp, Purple, RoundedCornerShape(24.dp)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            showPad = !done,
+            pad = { m ->
+                val st = steps[at]
+                Keypad(
+                    onDigit = { if (typed.length < 5) typed += it },
+                    onBack = { typed = typed.dropLast(1) },
+                    onOk = {
+                        val n = typed.toIntOrNull() ?: return@Keypad
+                        typed = ""
+                        // The final result straight away is right too (no need for the small steps).
+                        if (n == st.a || n == total) {
+                            at = if (n == st.a) at + 1 else steps.size
+                            misses = 0
+                            line = if (at < steps.size) "Right! ✓ עכשיו השלב הבא" else null
+                            if (at >= steps.size) { if (Shops.pay()) { paidTotal = total; paid = true } else broke = true }
+                        } else {
+                            misses++
+                            val again = Hunger.tryAgainLine()
+                            line = again
+                            Speaker.speak(again.replace(Regex("[^\\p{ASCII}]"), "").trim())
+                        }
+                    },
+                    modifier = m,
+                )
+            },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (cashier != null) Image(painterResource(if (paid) cashier.cheer else cashier.happy), contentDescription = "Cashier", modifier = Modifier.size(54.dp))
@@ -344,27 +369,7 @@ fun GoodsRegisterDialog(onClose: () -> Unit) {
                 line?.let { Text(it, fontSize = 15.sp, color = Orange, fontWeight = FontWeight.Bold) }
                 if (misses >= 2) Text("💡 ${st.hint}", fontSize = 15.sp, color = Blue, fontWeight = FontWeight.Bold)
                 if (misses >= 4) Text("התשובה היא ${st.a}. ${Store.g("הקלידי", "הקלד")} אותה ✍️", fontSize = 15.sp, color = Blue)
-                Keypad(
-                    onDigit = { if (typed.length < 5) typed += it },
-                    onBack = { typed = typed.dropLast(1) },
-                    onOk = {
-                        val n = typed.toIntOrNull() ?: return@Keypad
-                        typed = ""
-                        // The final result straight away is right too (no need for the small steps).
-                        if (n == st.a || n == total) {
-                            at = if (n == st.a) at + 1 else steps.size
-                            misses = 0
-                            line = if (at < steps.size) "Right! ✓ עכשיו השלב הבא" else null
-                            if (at >= steps.size) { if (Shops.pay()) { paidTotal = total; paid = true } else broke = true }
-                        } else {
-                            misses++
-                            val again = Hunger.tryAgainLine()
-                            line = again
-                            Speaker.speak(again.replace(Regex("[^\\p{ASCII}]"), "").trim())
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
+                LeaveLink("↩️ לצאת ולשלם אחר כך", onClose)
             } else {
                 if (broke) {
                     Text("אין מספיק נקודות 😕 ${Store.g("החזירי", "החזר")} משהו או ${Store.g("עבדי", "עבוד")} עוד קצת", fontSize = 18.sp, color = Orange, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
