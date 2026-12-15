@@ -49,6 +49,8 @@ data class Phon(
     val emoji: String,
     val hint: String = "",
     val alts: List<String> = emptyList(),
+    /** How the phone says just this sound (English spelling the voice reads right); empty = say the word. */
+    val snd: String = "",
 )
 
 enum class PKind { SOUND, FIRST, READ, HEAR }
@@ -63,33 +65,33 @@ data class PStage(
     val letters: Boolean = false,
 )
 
-private fun p(shown: String, he: String, say: String, emoji: String, hint: String = "", alts: List<String> = emptyList()) =
-    Phon(shown, he, say, emoji, hint, alts)
+private fun p(shown: String, he: String, say: String, emoji: String, hint: String = "", alts: List<String> = emptyList(), snd: String = "") =
+    Phon(shown, he, say, emoji, hint, alts, snd)
 
 // ---------------- Tomer: first steps in reading ----------------
 
 val TOMER_LETTERS = listOf(
-    p("a", "אֶ", "apple", "🍎"), p("b", "בּ", "ball", "⚽"), p("c", "ק", "cat", "🐱"),
-    p("d", "ד", "dog", "🐶"), p("e", "אֶ", "egg", "🥚"), p("f", "פ", "fish", "🐟"),
-    p("g", "ג", "goat", "🐐"), p("h", "ה", "hat", "🎩"), p("i", "אִ", "insect", "🐛"),
-    p("j", "ג'", "juice", "🧃"), p("k", "ק", "king", "🤴"), p("l", "ל", "lion", "🦁"),
-    p("m", "מ", "moon", "🌙"), p("n", "נ", "nose", "👃"), p("o", "אוֹ", "octopus", "🐙"),
-    p("p", "פּ", "pig", "🐷"), p("q", "קוו", "queen", "👸"), p("r", "ר", "rabbit", "🐰"),
-    p("s", "ס", "sun", "☀️"), p("t", "ט", "tree", "🌳"), p("u", "אַ", "umbrella", "☂️"),
-    p("v", "ו", "van", "🚐"), p("w", "וו", "water", "💧"), p("x", "קס", "fox", "🦊", "בסוף המילה"),
-    p("y", "י", "yellow", "🟡"), p("z", "ז", "zebra", "🦓"),
+    p("a", "אֶ", "apple", "🍎", snd = "eh"), p("b", "בּ", "ball", "⚽", snd = "buh"), p("c", "ק", "cat", "🐱", snd = "kuh"),
+    p("d", "ד", "dog", "🐶", snd = "duh"), p("e", "אֶ", "egg", "🥚", snd = "eh"), p("f", "פ", "fish", "🐟", snd = "fuh"),
+    p("g", "ג", "goat", "🐐", snd = "guh"), p("h", "ה", "hat", "🎩", snd = "huh"), p("i", "אִ", "insect", "🐛", snd = "ih"),
+    p("j", "ג'", "juice", "🧃", snd = "juh"), p("k", "ק", "king", "🤴", snd = "kuh"), p("l", "ל", "lion", "🦁", snd = "luh"),
+    p("m", "מ", "moon", "🌙", snd = "muh"), p("n", "נ", "nose", "👃", snd = "nuh"), p("o", "אוֹ", "octopus", "🐙", snd = "oh"),
+    p("p", "פּ", "pig", "🐷", snd = "puh"), p("q", "קוו", "queen", "👸", snd = "kwuh"), p("r", "ר", "rabbit", "🐰", snd = "ruh"),
+    p("s", "ס", "sun", "☀️", snd = "suh"), p("t", "ט", "tree", "🌳", snd = "tuh"), p("u", "אַ", "umbrella", "☂️", snd = "uh"),
+    p("v", "ו", "van", "🚐", snd = "vuh"), p("w", "וו", "water", "💧", snd = "wuh"), p("x", "קס", "fox", "🦊", "בסוף המילה", snd = "kss"),
+    p("y", "י", "yellow", "🟡", snd = "yuh"), p("z", "ז", "zebra", "🦓", snd = "zuh"),
 )
 
 val TOMER_BLENDS = listOf(
-    p("at", "אֶט", "cat", "🐱", "c + at = cat"), p("an", "אֶן", "pan", "🍳", "p + an = pan"),
-    p("ap", "אֶפּ", "cap", "🧢", "c + ap = cap"), p("ag", "אֶג", "bag", "👜", "b + ag = bag"),
-    p("am", "אֶם", "ham", "🍖", "h + am = ham"), p("it", "אִט", "sit", "🪑", "s + it = sit"),
-    p("in", "אִן", "pin", "📌", "p + in = pin"), p("ig", "אִג", "pig", "🐷", "p + ig = pig"),
-    p("ip", "אִפּ", "lip", "👄", "l + ip = lip"), p("ix", "אִקְס", "six", "6️⃣", "s + ix = six"),
-    p("ot", "אוֹט", "pot", "🍲", "p + ot = pot"), p("op", "אוֹפּ", "mop", "🧹", "m + op = mop"),
-    p("og", "אוֹג", "dog", "🐶", "d + og = dog"), p("ox", "אוֹקְס", "box", "📦", "b + ox = box"),
-    p("ug", "אַג", "bug", "🐛", "b + ug = bug"), p("un", "אַן", "sun", "☀️", "s + un = sun"),
-    p("up", "אַפּ", "cup", "☕", "c + up = cup"), p("us", "אַס", "bus", "🚌", "b + us = bus"),
+    p("at", "אֶט", "cat", "🐱", "c + at = cat", snd = "at"), p("an", "אֶן", "pan", "🍳", "p + an = pan", snd = "an"),
+    p("ap", "אֶפּ", "cap", "🧢", "c + ap = cap", snd = "app"), p("ag", "אֶג", "bag", "👜", "b + ag = bag", snd = "agg"),
+    p("am", "אֶם", "ham", "🍖", "h + am = ham", snd = "am"), p("it", "אִט", "sit", "🪑", "s + it = sit", snd = "it"),
+    p("in", "אִן", "pin", "📌", "p + in = pin", snd = "in"), p("ig", "אִג", "pig", "🐷", "p + ig = pig", snd = "igg"),
+    p("ip", "אִפּ", "lip", "👄", "l + ip = lip", snd = "ipp"), p("ix", "אִקְס", "six", "6️⃣", "s + ix = six", snd = "icks"),
+    p("ot", "אוֹט", "pot", "🍲", "p + ot = pot", snd = "ott"), p("op", "אוֹפּ", "mop", "🧹", "m + op = mop", snd = "opp"),
+    p("og", "אוֹג", "dog", "🐶", "d + og = dog", snd = "ogg"), p("ox", "אוֹקְס", "box", "📦", "b + ox = box", snd = "ox"),
+    p("ug", "אַג", "bug", "🐛", "b + ug = bug", snd = "ugg"), p("un", "אַן", "sun", "☀️", "s + un = sun", snd = "unn"),
+    p("up", "אַפּ", "cup", "☕", "c + up = cup", snd = "up"), p("us", "אַס", "bus", "🚌", "b + us = bus", snd = "uss"),
 )
 
 val TOMER_CVC = listOf(
@@ -265,6 +267,21 @@ fun buildPhonicsRound(s: PStage, size: Int = 8): List<PQ> {
             }
         }
     }
+}
+
+/**
+ * Tomer's "pick the sound" questions: tapping an option plays the sound written on it
+ * (SOUND options are Hebrew spellings of the sound, FIRST options are the English letters).
+ * Returns null when the option has no sound to play (other kinds, or Shahar).
+ */
+fun optionSound(s: PStage, q: PQ, opt: String): String? {
+    if (!Store.isTomer) return null
+    val ph = when (q.kind) {
+        PKind.SOUND -> s.items.firstOrNull { it.he == opt }
+        PKind.FIRST -> s.items.firstOrNull { it.shown == opt }
+        else -> null
+    } ?: return null
+    return ph.snd.ifEmpty { ph.say }
 }
 
 fun showLetters(s: PStage, x: String) = if (s.letters) "${x.uppercase()} $x" else x
@@ -462,7 +479,10 @@ fun PhonicsQuestion(s: PStage, q: PQ, onDone: (Boolean) -> Unit) {
                                 color = if (bg == Color.White || marked) Ink else Color.White,
                                 modifier = Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(bg)
                                     .border(if (marked) 4.dp else 2.dp, if (marked) Purple else Purple.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
-                                    .clickable(enabled = picked == null) { selected = opt }
+                                    .clickable(enabled = picked == null) {
+                                        selected = opt
+                                        optionSound(s, q, opt)?.let { Speaker.speak(it) }
+                                    }
                                     .padding(vertical = 16.dp),
                             )
                         }
