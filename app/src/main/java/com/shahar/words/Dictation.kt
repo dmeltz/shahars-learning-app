@@ -843,6 +843,42 @@ fun dicRealWord(raw: String, first: Boolean): Boolean {
     return !first && w[0].isUpperCase() && w.length >= 2 && w.drop(1).all { it.isLowerCase() } && l.any { it in "aeiouy" }
 }
 
+private val DIC_VERBS = """am is are was were be have has had do does did will would can could should must want need like love go come get make take give see look play eat drink read write run walk help know think say tell ask work live win won learn study try find keep put start stop open close buy bring sit stand sleep swim sing dance draw visit travel meet talk listen watch call feel hope wait finish build cook clean answer practice prepare got made took gave saw went came ate drank wrote ran knew thought said told found kept bought brought sat stood slept swam sang drew met felt built""".split(" ").toSet()
+private val DIC_SUBJ = setOf("i", "you", "he", "she", "it", "we", "they", "my", "your", "his", "her", "our", "their", "the", "a", "an", "this", "that", "these", "those", "mom", "dad", "there", "today", "tomorrow", "yesterday", "every", "some", "many", "all")
+private val DIC_DET = setOf("a", "an", "the", "my", "your", "his", "her", "our", "their", "this", "that", "these", "those")
+private val DIC_ENDLESS = DIC_DET + setOf("and", "or", "but", "to", "of", "in", "on", "at", "with", "for", "from", "is", "are", "am", "very")
+private val DIC_BE = mapOf("i" to setOf("am", "was"), "he" to setOf("is", "was"), "she" to setOf("is", "was"), "it" to setOf("is", "was"),
+    "we" to setOf("are", "were"), "you" to setOf("are", "were"), "they" to setOf("are", "were"))
+
+/** Is this word a verb (a verb we know, with s / es / ed / d / ing)? */
+fun dicIsVerb(w: String): Boolean = w in DIC_VERBS ||
+    listOf("s", "es", "ed", "d", "ing").any { w.endsWith(it) && w.dropLast(it.length) in DIC_VERBS }
+
+/**
+ * A light check that the words make a sentence (Daniel): who + does + what. It starts like a sentence
+ * (I / my mom / the book / tomorrow...), has a verb near the start, I am / he is / they are agree,
+ * a/the/my is followed by a thing, nothing repeats, and it doesn't end in the middle.
+ */
+fun dicSyntaxIssues(s: String): List<String> {
+    val ws = s.lowercase().split(Regex("[^a-z']+")).filter { it.isNotEmpty() }.map { it.replace("'", "") }
+    if (ws.size < 3) return emptyList()
+    return buildList {
+        // A one-word subject is fine too when a verb follows it (Israel is..., Dana likes..., Science is...).
+        if (ws[0] !in DIC_SUBJ && !dicIsVerb(ws[1])) add("משפט מתחיל במי עושה, למשל I / My mom / The book")
+        val v = ws.indexOfFirst { dicIsVerb(it) }
+        if (v < 0 || v > 3) add("חסר פועל בהתחלה (מה עושים? למשל like, have, is, play)")
+        DIC_BE[ws[0]]?.let { ok -> ws[1].takeIf { it in setOf("am", "is", "are", "was", "were") && it !in ok }?.let {
+            add("${ws[0]} $it לא נכון. אומרים: ${ws[0].replaceFirstChar { c -> c.uppercase() }} ${ok.first()}") } }
+        for (i in 0 until ws.size - 1) {
+            if (ws[i] == ws[i + 1]) { add("המילה ${ws[i]} כתובה פעמיים ברצף"); break }
+            if (ws[i] in DIC_DET && (ws[i + 1] in DIC_DET || ws[i + 1] in DIC_BE.keys || ws[i + 1] in setOf("am", "is", "are", "was", "were"))) {
+                add("אחרי ${ws[i]} צריך לבוא משהו (מישהו או חפץ), למשל ${ws[i]} book"); break
+            }
+        }
+        if (ws.last() in DIC_ENDLESS) add("המשפט נגמר באמצע (אחרי ${ws.last()} צריך להמשיך)")
+    }
+}
+
 /** What a sentence of her own still needs (empty = all good). The app can't check grammar, only the form. */
 fun ownSentenceIssues(w: DicWord, s: String): List<String> {
     val t = s.trim()
@@ -855,6 +891,7 @@ fun ownSentenceIssues(w: DicWord, s: String): List<String> {
         if (t.any { it in 'א'..'ת' }) add("כותבים רק באנגלית")
         // No gibberish (Daniel): every word must be a real English word.
         val bad = words.filterIndexed { i, x -> !dicRealWord(x, i == 0) }
+        if (bad.isEmpty() && !t.any { it in 'א'..'ת' }) addAll(dicSyntaxIssues(t))
         if (bad.isNotEmpty() && !t.any { it in 'א'..'ת' }) add("לא מכירה את המילים: ${bad.joinToString(", ")}. כותבים רק מילים אמיתיות באנגלית, בכתיב נכון")
     }
 }
