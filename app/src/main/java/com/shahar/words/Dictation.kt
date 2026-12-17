@@ -466,7 +466,7 @@ fun DicSpell(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
             if (!r) Text("כתבת: $text", fontSize = 16.sp, color = Ink, fontFamily = FontFamily.Monospace, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             SpellingShown(w)
             // With the hint it is right, but not yet known: the level stays.
-            BigButton("הבא", Purple) { onDone(r, if (r) pts else 0, !hint) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(r, if (r) pts else 0, !hint) }
         }
     }
 }
@@ -516,7 +516,7 @@ fun DicLetters(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
         } else {
             DicResult(r, 3, w)
             SpellingShown(w)
-            BigButton("הבא", Purple) { onDone(r, if (r) 3 else 0, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(r, if (r) 3 else 0, true) }
         }
     }
 }
@@ -541,7 +541,7 @@ fun DicTranslate(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
             val ok = chosen == answer
             val miss = Store.miss(10)
             DicResult(ok, 3, q.w)
-            BigButton("הבא", Purple) { onDone(ok, if (ok) 3 else -miss, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(ok, if (ok) 3 else -miss, true) }
         }
     }
 }
@@ -572,7 +572,7 @@ fun DicMeaningPick(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
             DicResult(ok, 3, q.w)
             // After answering by ear, she sees the word she heard.
             if (byEar) WordCard(q.w.en, english = true)
-            BigButton("הבא", Purple) { onDone(ok, if (ok) 3 else -miss, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(ok, if (ok) 3 else -miss, true) }
         }
     }
 }
@@ -608,7 +608,7 @@ fun DicMeaningType(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
             DicResult(r, 5, w)
             if (!r) Text("כתבת: $text", fontSize = 16.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             else if (normHe(text) != normHe(w.he)) Text("גם נכון! בדף של המורה כתוב: ${w.he}", fontSize = 16.sp, color = Purple, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-            BigButton("הבא", Purple) { onDone(r, if (r) 5 else 0, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(r, if (r) 5 else 0, true) }
         }
     }
 }
@@ -657,7 +657,7 @@ fun DicOrder(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
         } else {
             DicResult(r, 4, q.w)
             if (!r) SentenceCard(en)
-            BigButton("הבא", Purple) { onDone(r, if (r) 4 else 0, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(r, if (r) 4 else 0, true) }
         }
     }
 }
@@ -728,7 +728,7 @@ fun DicPart(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
         } else {
             DicResult(r, 4, q.w)
             if (!r) SentenceCard(en)
-            BigButton("הבא", Purple) { onDone(r, if (r) 4 else 0, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(r, if (r) 4 else 0, true) }
         }
     }
 }
@@ -783,7 +783,7 @@ fun DicBank(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
                 SpellingShown(w)
             }
             SentenceCard(en)
-            BigButton("הבא", Purple) { onDone(r, if (r) 5 else 0, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(r, if (r) 5 else 0, true) }
         }
     }
 }
@@ -818,9 +818,29 @@ fun DicFill(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
             DicResult(r, 5, q.w)
             if (!r) Text("כתבת: $text", fontSize = 16.sp, color = Ink, fontFamily = FontFamily.Monospace, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             SentenceCard(en)
-            BigButton("הבא", Purple) { onDone(r, if (r) 5 else 0, true) }
+            BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(r, if (r) 5 else 0, true) }
         }
     }
+}
+
+/** Words she may use in her own sentence: everyday words, the dictation words and their sentences, her English list. */
+val DIC_VOCAB: Set<String> by lazy {
+    val base = """a an the and or but so because if when then than to of in on at by for with from about into over under up down out off near after before i me my mine you your yours he him his she her hers it its we us our they them their this that these those there here what who where why how which is am are was were be been being do does did done have has had will would can could should must may might shall not no yes very too also just only all some any many much more most few lot lots every each other another one two three four five six seven eight nine ten first second last next go goes went going come comes came coming get gets got make makes made take takes took give gives gave see sees saw look looks looked like likes liked love loves loved want wants wanted need needs needed play plays played playing eat eats ate drink drinks drank read reads write writes wrote run runs ran walk walks walked help helps helped know knows knew think thinks thought say says said tell tells told ask asks asked work works worked live lives lived win wins won learn learns learned study studies studied try tries tried find finds found keep keeps kept put puts start starts started stop stops stopped open close buy buys bought bring brings brought sit sits sat stand stands stood sleep sleeps slept swim swims swam sing sings sang dance dances danced draw draws drew visit visits visited travel travels traveled travelled meet meets met talk talks talked listen listens listened watch watches watched call calls called feel feels felt hope hopes hoped wait waits waited finish finishes finished build builds built cook cooks cooked clean cleans cleaned answer answers answered good bad big small little great new old young happy sad nice fun funny best better beautiful pretty hard easy long short hot cold fast slow tall strong kind smart cool good bad sweet friendly special difficult important favorite favourite own same different many next real true wrong correct ready late early boy girl man woman men women child children kid kids baby friend friends family mom mother dad father brother sister grandma grandpa parent parents teacher teachers student students class school home house room bedroom kitchen garden park street city town world place shop store market day days week weeks month year years today yesterday tonight morning evening night time hour minute weekend holiday birthday party sunday monday tuesday wednesday thursday friday saturday january february march april may june july august september october november december dog dogs cat cats bird birds fish horse animal animals ball game games toy toys book books pen pencil bag bike car bus train plane food water milk bread cake pizza apple apples banana candy ice cream sandwich sandwiches dinner lunch breakfast test tests exam homework lesson english math science hebrew music art sport sports football basketball soccer tennis piano guitar question questions word words story stories movie movies film picture drawing song songs letter idea way thing things everything something nothing people person team job money gift present trip sea beach sun rain snow tree trees flower flowers israel america england land well now again always never sometimes often really today together alone soon there please thank thanks sorry hello hi bye okay ok dont doesnt didnt cant wont isnt arent im youre hes shes its were theyre ive lets """.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val fromLists = (DIC_WORDS.flatMap { w -> w.sentences.map { it.first } + w.en } + WORDS.map { it.en })
+        .flatMap { it.lowercase().split(Regex("[^a-z']+")) }
+    (base + fromLists).map { it.replace("'", "") }.filter { it.isNotEmpty() }.toSet()
+}
+
+/** A word she wrote is a real word: known, or a known word + s / es / ed / ing, or a name (capital letter, not first). */
+fun dicRealWord(raw: String, first: Boolean): Boolean {
+    val w = raw.trim('.', '!', '?', ',', '"').replace("'", "").replace("’", "")
+    if (w.isEmpty()) return true
+    if (!w.all { it in 'a'..'z' || it in 'A'..'Z' }) return false
+    val l = w.lowercase()
+    if (l in DIC_VOCAB) return true
+    if (listOf("s", "es", "ed", "d", "ing", "er", "ers").any { l.endsWith(it) && l.dropLast(it.length) in DIC_VOCAB }) return true
+    // A name in the middle of the sentence (Andy, Dana...): capital letter and a vowel.
+    return !first && w[0].isUpperCase() && w.length >= 2 && w.drop(1).all { it.isLowerCase() } && l.any { it in "aeiouy" }
 }
 
 /** What a sentence of her own still needs (empty = all good). The app can't check grammar, only the form. */
@@ -833,6 +853,9 @@ fun ownSentenceIssues(w: DicWord, s: String): List<String> {
         if (t.firstOrNull()?.isUpperCase() != true) add("משפט מתחיל באות גדולה (${t.firstOrNull()?.uppercaseChar() ?: "A"})")
         if (t.lastOrNull()?.let { it in ".!?" } != true) add("בסוף המשפט שמים נקודה .")
         if (t.any { it in 'א'..'ת' }) add("כותבים רק באנגלית")
+        // No gibberish (Daniel): every word must be a real English word.
+        val bad = words.filterIndexed { i, x -> !dicRealWord(x, i == 0) }
+        if (bad.isNotEmpty() && !t.any { it in 'א'..'ת' }) add("לא מכירה את המילים: ${bad.joinToString(", ")}. כותבים רק מילים אמיתיות באנגלית, בכתיב נכון")
     }
 }
 
@@ -876,7 +899,7 @@ fun DicOwn(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
                 SentenceCard(text.trim())
                 Text("בהכתבה המורה בודקת גם שהמשפט נכון. עוד דוגמאות:", fontSize = 15.sp, color = Purple)
                 w.sentences.take(2).forEach { SentenceCard(it.first) }
-                BigButton("הבא", Purple) { onDone(true, 6, true) }
+                BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking) { onDone(true, 6, true) }
             }
         }
     }

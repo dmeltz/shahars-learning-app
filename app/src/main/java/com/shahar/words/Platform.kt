@@ -1,5 +1,7 @@
 package com.shahar.words
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -29,6 +31,16 @@ import java.util.concurrent.TimeUnit
 object Speaker {
     private var tts: TextToSpeech? = null
     private var ready = false
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var n = 0
+
+    /** True while something is being read out (the dictation waits for it before "next"). */
+    var speaking by androidx.compose.runtime.mutableStateOf(false)
+        private set
+
+    private fun finished(id: String?) {
+        main.post { if (id == "u$n") speaking = false }
+    }
 
     fun init(ctx: Context) {
         if (tts != null) return
@@ -36,13 +48,26 @@ object Speaker {
             if (status == TextToSpeech.SUCCESS) {
                 tts?.setLanguage(Locale.US)
                 tts?.setSpeechRate(0.85f)
+                tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) = finished(id)
+                    @Deprecated("old API") override fun onError(id: String?) = finished(id)
+                    override fun onError(id: String?, code: Int) = finished(id)
+                    override fun onStop(id: String?, interrupted: Boolean) = finished(id)
+                })
                 ready = true
             }
         }
     }
 
     fun speak(text: String) {
-        if (ready) tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "word")
+        if (!ready) return
+        n++
+        val id = "u$n"
+        speaking = true
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
+        // Never stuck: give "next" back after a while even if the engine never reports the end.
+        main.postDelayed({ if (id == "u$n") speaking = false }, 8000L)
     }
 
     fun shutdown() {
