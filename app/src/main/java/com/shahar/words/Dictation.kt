@@ -887,8 +887,6 @@ fun ownSentenceIssues(w: DicWord, s: String): List<String> {
     return buildList {
         if (dicFormIn(w, t) == null) add("המשפט צריך את המילה ${w.en} (בכתיב נכון)")
         if (words.size < 4) add("משפט צריך לפחות 4 מילים")
-        if (t.firstOrNull()?.isUpperCase() != true) add("משפט מתחיל באות גדולה (${t.firstOrNull()?.uppercaseChar() ?: "A"})")
-        if (t.lastOrNull()?.let { it in ".!?" } != true) add("בסוף המשפט שמים נקודה .")
         if (t.any { it in 'א'..'ת' }) add("כותבים רק באנגלית")
         // No gibberish (Daniel): every word must be a real English word.
         val bad = words.filterIndexed { i, x -> !dicRealWord(x, i == 0) }
