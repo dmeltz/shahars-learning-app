@@ -368,7 +368,8 @@ private fun EnField(text: String, enabled: Boolean, onChange: (String) -> Unit, 
             singleLine = true,
             textStyle = TextStyle(fontSize = 26.sp, color = Ink, fontFamily = FontFamily.Monospace),
             keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false, imeAction = ImeAction.Done,
+                // Password type: the keyboard shows no word suggestions (Daniel), the text stays visible.
+                capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done,
             ),
             keyboardActions = KeyboardActions(onDone = { onDone() }),
             modifier = Modifier.fillMaxWidth(),
@@ -598,7 +599,7 @@ fun DicMeaningType(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
             onValueChange = { if (result == null) text = it },
             singleLine = true,
             textStyle = TextStyle(fontSize = 26.sp, color = Ink, textAlign = TextAlign.Right),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, autoCorrectEnabled = false, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { check() }),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -886,8 +887,6 @@ fun ownSentenceIssues(w: DicWord, s: String): List<String> {
     return buildList {
         if (dicFormIn(w, t) == null) add("המשפט צריך את המילה ${w.en} (בכתיב נכון)")
         if (words.size < 4) add("משפט צריך לפחות 4 מילים")
-        if (t.firstOrNull()?.isUpperCase() != true) add("משפט מתחיל באות גדולה (${t.firstOrNull()?.uppercaseChar() ?: "A"})")
-        if (t.lastOrNull()?.let { it in ".!?" } != true) add("בסוף המשפט שמים נקודה .")
         if (t.any { it in 'א'..'ת' }) add("כותבים רק באנגלית")
         // No gibberish (Daniel): every word must be a real English word.
         val bad = words.filterIndexed { i, x -> !dicRealWord(x, i == 0) }
@@ -910,7 +909,7 @@ fun DicOwn(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
                 value = text,
                 onValueChange = { if (issues?.isEmpty() != true) { text = it; issues = null } },
                 textStyle = TextStyle(fontSize = 22.sp, color = Ink),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, keyboardType = KeyboardType.Text),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 2,
             )

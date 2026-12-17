@@ -338,7 +338,7 @@ fun TypeAnswer(q: Q, onDone: (Boolean, Int) -> Unit) {
                 textStyle = TextStyle(fontSize = 26.sp, color = Ink, fontFamily = FontFamily.Monospace),
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.None,
-                    keyboardType = KeyboardType.Ascii,
+                    keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done,
                 ),
                 keyboardActions = KeyboardActions(onDone = { check() }),
