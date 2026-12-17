@@ -368,7 +368,8 @@ private fun EnField(text: String, enabled: Boolean, onChange: (String) -> Unit, 
             singleLine = true,
             textStyle = TextStyle(fontSize = 26.sp, color = Ink, fontFamily = FontFamily.Monospace),
             keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false, imeAction = ImeAction.Done,
+                // Password type: the keyboard shows no word suggestions (Daniel), the text stays visible.
+                capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done,
             ),
             keyboardActions = KeyboardActions(onDone = { onDone() }),
             modifier = Modifier.fillMaxWidth(),
@@ -598,7 +599,7 @@ fun DicMeaningType(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
             onValueChange = { if (result == null) text = it },
             singleLine = true,
             textStyle = TextStyle(fontSize = 26.sp, color = Ink, textAlign = TextAlign.Right),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, autoCorrectEnabled = false, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { check() }),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -910,7 +911,7 @@ fun DicOwn(q: DicQ, onDone: (Boolean, Int, Boolean) -> Unit) {
                 value = text,
                 onValueChange = { if (issues?.isEmpty() != true) { text = it; issues = null } },
                 textStyle = TextStyle(fontSize = 22.sp, color = Ink),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, keyboardType = KeyboardType.Text),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 2,
             )
