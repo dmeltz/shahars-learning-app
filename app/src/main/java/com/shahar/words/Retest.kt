@@ -100,7 +100,7 @@ private fun rtScore(key: String, full: Int = 2) = minOf(rtLevel(key).toDouble() 
 /** How ready she is in each part, 0..1. */
 fun rtPartScore(p: RtPart): Double {
     val scores: List<Double> = when (p) {
-        RtPart.LISTEN -> RT_LISTEN.flatMapIndexed { t, x -> x.qs.indices.map { rtScore(rtListenKey(t, it)) } }
+        RtPart.LISTEN -> RT_LISTEN.flatMapIndexed { t, x -> x.qs.indices.map { rtScore(rtListenKey(t, it), 4) } }
         RtPart.READ -> RT_READ.flatMapIndexed { t, x -> x.qs.indices.map { rtScore(rtReadKey(t, it)) } }
         RtPart.BANK -> WORDS.map { rtScore(rtWordKey(it.en), RT_WORD_KNOWN) }
         RtPart.SORT -> RT_SORT.indices.map { rtScore(rtSortKey(it)) }
@@ -289,7 +289,7 @@ fun RetestRound(onExit: () -> Unit, onHouse: () -> Unit, onAgain: () -> Unit, on
 @Composable
 fun RtQuestion(item: RtItem, onDone: (ok: Boolean, pts: Int, levelUp: Boolean) -> Unit) {
     when (item.kind) {
-        RtKind.LISTEN -> RtTextQuestion(RT_LISTEN[item.a], item.b, listen = true, onDone = onDone)
+        RtKind.LISTEN -> RtTextQuestion(RT_LISTEN[item.a], item.b, listen = true, level = rtLevel(item.key), onDone = onDone)
         RtKind.READ -> RtTextQuestion(RT_READ[item.a], item.b, listen = false, onDone = onDone)
         RtKind.MEANING -> RtMeaning(item.word, onDone)
         RtKind.SHORT -> RtShort(item.word, onDone)
@@ -362,6 +362,16 @@ private fun RtField(text: String, enabled: Boolean, onChange: (String) -> Unit, 
     }
 }
 
+/** What she hears: level 0 = only the sentence with the answer, 1-2 = it and the ones around it (3), 3+ = all of it. */
+fun listenClip(text: String, evidence: String, level: Int): String {
+    val ss = sentencesOf(text)
+    val at = ss.indexOfFirst { it.contains(evidence, ignoreCase = true) }
+    if (at < 0 || level >= 3) return text
+    if (level == 0) return ss[at]
+    val from = (at - 1).coerceIn(0, maxOf(0, ss.size - 3))
+    return ss.subList(from, minOf(ss.size, from + 3)).joinToString(" ")
+}
+
 /** Sentences of a text, one per line (the lines of a letter stay as they are). */
 private fun sentencesOf(text: String): List<String> =
     text.split("\n").flatMap { it.split(Regex("(?<=[.!?])\\s+")) }.map { it.trim() }.filter { it.isNotEmpty() }
@@ -395,31 +405,33 @@ private fun PassageCard(text: String, highlight: String?, chosen: String? = null
 // ---------- Listening and reading ----------
 
 @Composable
-fun RtTextQuestion(t: RtText, qi: Int, listen: Boolean, onDone: (Boolean, Int, Boolean) -> Unit) {
+fun RtTextQuestion(t: RtText, qi: Int, listen: Boolean, level: Int = 0, onDone: (Boolean, Int, Boolean) -> Unit) {
     val q = t.qs[qi]
     when (q.kind) {
-        RqKind.MC, RqKind.TF -> RtTextChoice(t, q, listen, onDone)
+        RqKind.MC, RqKind.TF -> RtTextChoice(t, q, listen, level, onDone)
         RqKind.FILL -> RtTextFill(t, q, onDone)
         RqKind.OPEN -> RtTextOpen(t, q, onDone)
     }
 }
 
 @Composable
-private fun ListenButton(t: RtText) {
+private fun ListenButton(text: String) {
     Text(
         "🔊 להקשיב להודעה", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Purple)
-            .clickable { Speaker.speak(t.text) }.padding(vertical = 16.dp),
+            .clickable { Speaker.speak(text) }.padding(vertical = 16.dp),
     )
 }
 
 /** Choose (or True / False). Listening: hear it (no text) and choose; after answering the text is shown. */
 @Composable
-private fun RtTextChoice(t: RtText, q: RtQ, listen: Boolean, onDone: (Boolean, Int, Boolean) -> Unit) {
+private fun RtTextChoice(t: RtText, q: RtQ, listen: Boolean, level: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
+    // Listening grows step by step (Daniel): one sentence, then about 3, then the whole announcement.
+    val clip = remember { if (listen) listenClip(t.text, q.evidence, level) else t.text }
     val options = remember { if (q.kind == RqKind.TF) listOf("True", "False") else q.options.shuffled() }
     val answer = options.indexOf(q.options[0])
     var chosen by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(Unit) { if (listen) Speaker.speak(t.text) }
+    LaunchedEffect(Unit) { if (listen) Speaker.speak(clip) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when {
             listen -> TestHeading("Listen and circle the correct answer.", "האזיני להודעה ובחרי את התשובה הנכונה")
@@ -427,7 +439,12 @@ private fun RtTextChoice(t: RtText, q: RtQ, listen: Boolean, onDone: (Boolean, I
             else -> TestHeading("Read the text and circle the correct answer.", "קראי את הטקסט ובחרי את התשובה הנכונה")
         }
         if (listen) {
-            if (chosen < 0) ListenButton(t) else PassageCard(t.text, q.evidence)
+            val n = sentencesOf(clip).size
+            Text(
+                if (clip == t.text) "🔊 ההודעה המלאה, כמו במבחן" else if (n == 1) "🔊 משפט אחד מההודעה" else "🔊 $n משפטים מההודעה",
+                fontSize = 15.sp, color = Purple, fontWeight = FontWeight.Bold,
+            )
+            if (chosen < 0) ListenButton(clip) else PassageCard(clip, q.evidence)
         } else PassageCard(t.text, if (chosen >= 0) q.evidence else null)
         EnglishLine(q.q, 21, Blue)
         OptionGrid(options, answer, chosen, true) { chosen = it; Stats.picked(options[it]) }
