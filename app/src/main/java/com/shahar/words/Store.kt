@@ -368,6 +368,24 @@ object Store {
         }
     }
 
+    fun retestDays(): Long = SHAHAR_RETEST - today()
+
+    /** Shahar's English retest (Retest.kt) is still ahead, or today. */
+    val retestSoon: Boolean get() = !isTomer && retestDays() >= 0
+
+    /** The retest leads the countdowns (no earlier test ahead). */
+    val retestLeads: Boolean get() = retestSoon && !scienceSoon && !dictationSoon && (!hasExam || daysUntilExam() < 0)
+
+    fun retestText(): String {
+        val d = retestDays()
+        return when {
+            d < 0 -> "המבחן החוזר באנגלית מאחורייך! 🎉"
+            d == 0L -> "המבחן החוזר באנגלית היום! בהצלחה 🍀"
+            d == 1L -> "המבחן החוזר באנגלית מחר! 💪"
+            else -> "עוד $d ימים למבחן החוזר באנגלית"
+        }
+    }
+
     /** The English countdown is over (or there is none), so the science test leads the countdowns. */
     val scienceLeads: Boolean get() = scienceSoon && (!hasExam || daysUntilExam() < 0)
 
@@ -384,6 +402,7 @@ object Store {
     fun daysText(): String {
         if (scienceLeads) return scienceText()
         if (dictationLeads) return dictationText()
+        if (retestLeads) return retestText()
         if (!hasExam) return g("בואי נלמד אנגלית! 🚀", "בוא נלמד אנגלית! 🚀")
         val d = daysUntilExam()
         return when {

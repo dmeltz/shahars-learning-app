@@ -120,6 +120,7 @@ object Reminder {
                 if (Store.prepFirst) "בוא נתאמן למבחן ונאסוף נקודות ⭐"
                 else if (Store.scienceLeads) "בואי לתרגל מדעים ולאסוף נקודות 🔬⭐"
                 else if (Store.dictationLeads) "בואי להתאמן להכתבה ולאסוף נקודות 📝⭐"
+                else if (Store.retestLeads) "בואי להתאמן למבחן החוזר ולאסוף נקודות 📘⭐"
                 else Store.g("בואי לתרגל כמה מילים ולאסוף נקודות ⭐", "בוא לתרגל כמה מילים ולאסוף נקודות ⭐")
             )
             .setContentIntent(practiceIntent(ctx))
@@ -133,7 +134,7 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
     override fun doWork(): Result {
         Store.init(applicationContext)
         WordsWidget.updateAll(applicationContext)
-        if (!Store.practicedToday() && (!Store.hasExam || Store.daysUntilExam() >= 0 || Store.scienceSoon || Store.dictationSoon)) {
+        if (!Store.practicedToday() && (!Store.hasExam || Store.daysUntilExam() >= 0 || Store.scienceSoon || Store.dictationSoon || Store.retestSoon)) {
             Reminder.show(applicationContext)
         }
         return Result.success()
@@ -153,11 +154,15 @@ class WordsWidget : AppWidgetProvider() {
             val v = RemoteViews(ctx.packageName, R.layout.widget)
             val sci = Store.scienceLeads
             val dic = Store.dictationLeads
-            val d = if (sci) Store.scienceDays() else if (dic) Store.dictationDays() else Store.daysUntilExam()
+            val rt = Store.retestLeads
+            val d = if (sci) Store.scienceDays() else if (dic) Store.dictationDays() else if (rt) Store.retestDays() else Store.daysUntilExam()
             val (num, label) = when {
                 dic && d == 0L -> "🍀" to "ההכתבה היום!"
                 dic && d == 1L -> "1" to "יום להכתבה"
-                dic -> "$d" to "ימים להכתבה" 
+                dic -> "$d" to "ימים להכתבה"
+                rt && d == 0L -> "🍀" to "המבחן החוזר היום!"
+                rt && d == 1L -> "1" to "יום למבחן החוזר"
+                rt -> "$d" to "ימים למבחן החוזר"
                 sci && d == 0L -> "🍀" to "המבחן במדעים היום!"
                 sci && d == 1L -> "1" to "יום למבחן במדעים"
                 sci -> "$d" to "ימים למבחן במדעים"
