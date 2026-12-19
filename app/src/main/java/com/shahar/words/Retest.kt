@@ -1,0 +1,902 @@
+package com.shahar.words
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.random.Random
+
+/*
+ * Shahar's English retest (4.1.2027): practice in the shape of the first test (content in RetestData.kt).
+ *
+ * A round goes through the test's parts in order: listening, vocabulary, question words, reading,
+ * writing. Inside each part the weakest items come up most, and the part she knows least gets one
+ * more question. Until the test the boss gives only this.
+ *
+ * Words go step by step (Daniel): first the word alone (pick its Hebrew), then in a short sentence
+ * (3 words to choose from), and only then in test sentences with the whole word bank.
+ */
+
+/** Until the retest (test day included) the boss gives only retest practice. */
+val retestBoss: Boolean get() = Store.retestSoon
+
+enum class RtKind { LISTEN, READ, MEANING, SHORT, BANK, SORT, PIC, QW_MEAN, QW, WRITE }
+
+/** One question of a round. LISTEN/READ: a = text, b = question. BANK: a = bank, b = sentence. Others: a = index. */
+data class RtItem(val kind: RtKind, val key: String, val a: Int = 0, val b: Int = 0, val word: String = "") {
+    val part: RtPart get() = when (kind) {
+        RtKind.LISTEN -> RtPart.LISTEN
+        RtKind.READ -> RtPart.READ
+        RtKind.MEANING, RtKind.SHORT, RtKind.BANK -> RtPart.BANK
+        RtKind.SORT -> RtPart.SORT
+        RtKind.PIC -> RtPart.PIC
+        RtKind.QW_MEAN, RtKind.QW -> RtPart.QWORD
+        RtKind.WRITE -> RtPart.WRITE
+    }
+}
+
+fun rtLevel(key: String) = Store.levels[key] ?: 0
+
+/** Word steps: 0-1 the word alone, 2-3 a short sentence, 4+ test sentences. Known at 5. */
+const val RT_WORD_KNOWN = 5
+fun rtWordKey(w: String) = "rt:w:$w"
+
+private fun rtListenKey(t: Int, q: Int) = "rt:ls:$t.$q"
+private fun rtReadKey(t: Int, q: Int) = "rt:rd:$t.$q"
+private fun rtSortKey(i: Int) = "rt:so:${RT_SORT[i].first}"
+private fun rtPicKey(i: Int) = "rt:pc:$i"
+private fun rtQmKey(i: Int) = "rt:qm:$i"
+private fun rtQwKey(i: Int) = "rt:qw:$i"
+private fun rtWrKey(i: Int) = "rt:wr:$i"
+
+/** 0 (new) .. 1 (known). */
+private fun rtScore(key: String, full: Int = 2) = minOf(rtLevel(key).toDouble() / full, 1.0)
+
+/** How ready she is in each part, 0..1. */
+fun rtPartScore(p: RtPart): Double {
+    val scores: List<Double> = when (p) {
+        RtPart.LISTEN -> RT_LISTEN.flatMapIndexed { t, x -> x.qs.indices.map { rtScore(rtListenKey(t, it)) } }
+        RtPart.READ -> RT_READ.flatMapIndexed { t, x -> x.qs.indices.map { rtScore(rtReadKey(t, it)) } }
+        RtPart.BANK -> WORDS.map { rtScore(rtWordKey(it.en), RT_WORD_KNOWN) }
+        RtPart.SORT -> RT_SORT.indices.map { rtScore(rtSortKey(it)) }
+        RtPart.PIC -> RT_PICS.indices.map { rtScore(rtPicKey(it), 1) }
+        RtPart.QWORD -> RT_QWORDS.indices.map { rtScore(rtQmKey(it)) } + RT_QW.indices.map { rtScore(rtQwKey(it)) }
+        RtPart.WRITE -> RT_WRITE.indices.map { rtScore(rtWrKey(it), 3) }
+    }
+    return if (scores.isEmpty()) 1.0 else scores.average()
+}
+
+fun rtWeakestPart(): RtPart = RtPart.entries.filter { it != RtPart.PIC }.minBy { rtPartScore(it) }
+
+/** Ready for the test, in percent (all parts together). */
+fun rtReadyPercent(): Int = (RtPart.entries.map { rtPartScore(it) }.average() * 100).toInt()
+
+/** Picks n, the weak ones much more often (never the same one twice). */
+private fun <T> pickWeak(pool: List<T>, n: Int, score: (T) -> Double): List<T> {
+    val left = pool.toMutableList()
+    val out = mutableListOf<T>()
+    repeat(minOf(n, pool.size)) {
+        val weights = left.map { val m = 1.15 - score(it); m * m * m }
+        var r = Random.nextDouble() * weights.sum()
+        var i = 0
+        while (i < left.size - 1 && r >= weights[i]) { r -= weights[i]; i++ }
+        out.add(left.removeAt(i))
+    }
+    return out
+}
+
+/** A text (the one she knows least) and its n weakest questions, in the text's order. */
+private fun textItems(texts: List<RtText>, kind: RtKind, n: Int, keyOf: (Int, Int) -> String): List<RtItem> {
+    val t = texts.indices.minBy { t -> texts[t].qs.indices.map { rtScore(keyOf(t, it)) }.average() + Random.nextDouble() * 0.3 }
+    val qs = pickWeak(texts[t].qs.indices.toList(), n) { rtScore(keyOf(t, it)) }.sorted()
+    return qs.map { RtItem(kind, keyOf(t, it), t, it) }
+}
+
+/** The bank sentence for a word (a random one if there are a few). */
+private fun bankFor(word: String): Pair<Int, Int>? =
+    RT_BANKS.flatMapIndexed { b, bank -> bank.sentences.indices.filter { bank.sentences[it].second == word }.map { b to it } }.randomOrNull()
+
+/**
+ * Words: a few at a time (Daniel: step by step). The words she has started come first; new ones
+ * join only while fewer than 8 are in progress; a known word comes back now and then.
+ */
+private fun wordItems(n: Int): List<RtItem> {
+    val all = WORDS.map { it.en }
+    val started = all.filter { rtLevel(rtWordKey(it)) in 1 until RT_WORD_KNOWN }
+    val fresh = all.filter { rtLevel(rtWordKey(it)) == 0 && !Store.levels.containsKey(rtWordKey(it)) }.shuffled()
+    val again = all.filter { rtLevel(rtWordKey(it)) == 0 && Store.levels.containsKey(rtWordKey(it)) }
+    val known = all.filter { rtLevel(rtWordKey(it)) >= RT_WORD_KNOWN }
+    val working = (started + again + fresh.take(maxOf(0, 8 - started.size - again.size))).ifEmpty { known }
+    val picked = pickWeak(working, n) { rtScore(rtWordKey(it), RT_WORD_KNOWN) }.toMutableList()
+    if (known.isNotEmpty() && Random.nextDouble() < 0.3 && picked.size > 1) picked[picked.size - 1] = known.random()
+    return picked.map { w ->
+        val l = rtLevel(rtWordKey(w))
+        val bank = if (l >= 4) bankFor(w) else null
+        when {
+            l < 2 -> RtItem(RtKind.MEANING, rtWordKey(w), word = w)
+            bank == null -> RtItem(RtKind.SHORT, rtWordKey(w), word = w)
+            else -> RtItem(RtKind.BANK, rtWordKey(w), bank.first, bank.second, word = w)
+        }
+    }
+}
+
+/** A round, in the order of the test. */
+fun buildRtRound(): List<RtItem> {
+    val weak = rtWeakestPart()
+    fun n(p: RtPart, base: Int) = base + if (p == weak) 1 else 0
+    val out = mutableListOf<RtItem>()
+    out += textItems(RT_LISTEN, RtKind.LISTEN, n(RtPart.LISTEN, 2), ::rtListenKey)
+    out += wordItems(n(RtPart.BANK, 4))
+    out += pickWeak(RT_SORT.indices.toList(), n(RtPart.SORT, 2)) { rtScore(rtSortKey(it)) }.map { RtItem(RtKind.SORT, rtSortKey(it), it) }
+    if (rtPartScore(RtPart.PIC) < 1.0 || Random.nextDouble() < 0.3)
+        out += pickWeak(RT_PICS.indices.toList(), 1) { rtScore(rtPicKey(it), 1) }.map { RtItem(RtKind.PIC, rtPicKey(it), it) }
+    // Question words: first what they mean, then which answer fits a question.
+    val qMeanDone = RT_QWORDS.indices.all { rtLevel(rtQmKey(it)) >= 2 }
+    repeat(n(RtPart.QWORD, 1)) { k ->
+        out += if (!qMeanDone && k == 0) pickWeak(RT_QWORDS.indices.toList(), 1) { rtScore(rtQmKey(it)) }.map { RtItem(RtKind.QW_MEAN, rtQmKey(it), it) }
+        else pickWeak(RT_QW.indices.toList(), 1) { rtScore(rtQwKey(it)) }.map { RtItem(RtKind.QW, rtQwKey(it), it) }
+    }
+    out += textItems(RT_READ, RtKind.READ, n(RtPart.READ, 3), ::rtReadKey)
+    out += pickWeak(RT_WRITE.indices.toList(), n(RtPart.WRITE, 1)) { rtScore(rtWrKey(it), 3) }.map { RtItem(RtKind.WRITE, rtWrKey(it), it) }
+    return out
+}
+
+/** One answer: the item's level and the points (to the salary at work). */
+private fun rtRecord(item: RtItem, ok: Boolean, pts: Int, levelUp: Boolean = true) {
+    val l = rtLevel(item.key)
+    // Words drop a whole step on a mistake (back to the easier exercise), the rest one level.
+    val drop = if (item.part == RtPart.BANK) 2 else 1
+    Store.levels[item.key] = if (!ok) maxOf(l - drop, 0) else if (levelUp) minOf(l + 1, 6) else l
+    if (!Office.earn(pts)) Store.points = maxOf(0, Store.points + pts)
+    Store.save()
+    Stats.answered(item.key, ok, pts)
+}
+
+/** The round in progress: goes on where she was (after turning the phone or leaving), new one each day or after it ends. */
+object RtSession {
+    var round: List<RtItem>? = null
+    var day = -1L
+    var index by mutableIntStateOf(0)
+    var correct by mutableIntStateOf(0)
+    var earned by mutableIntStateOf(0)
+    var bonus by mutableIntStateOf(0)
+
+    fun current(): List<RtItem> {
+        val r = round
+        if (r != null && index < r.size && day == Store.today() && Store.profile == SHAHAR) return r
+        clear()
+        return buildRtRound().also { round = it; day = Store.today() }
+    }
+
+    fun clear() { round = null; index = 0; correct = 0; earned = 0; bonus = 0 }
+}
+
+// ---------- Screen ----------
+
+@Composable
+fun RetestScreen(onExit: () -> Unit, onHouse: () -> Unit) {
+    var tips by rememberSaveable { mutableStateOf(false) }
+    var n by rememberSaveable { mutableIntStateOf(0) }
+    if (tips) {
+        BackHandler { tips = false }
+        RetestTips { tips = false }
+        return
+    }
+    key(n) { RetestRound(onExit, onHouse, onAgain = { RtSession.clear(); n++ }, onTips = { tips = true }) }
+}
+
+@Composable
+fun RetestHeader(onTips: () -> Unit) {
+    val weak = remember { rtWeakestPart() }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFE6F4FF)).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("📘 ${Store.retestText()}", fontSize = 16.sp, color = Ink, fontWeight = FontWeight.Bold)
+        Text("📋 הבוס בדק: הכי חלש עכשיו ${weak.emoji} ${weak.title}, אז יהיה ממנו יותר בסיבוב 💪", fontSize = 14.sp, color = Purple, fontWeight = FontWeight.Bold)
+        Text("מוכנה למבחן: ${rtReadyPercent()}%", fontSize = 13.sp, color = Ink)
+        Text(
+            "💡 איך פותרים כל חלק במבחן", fontSize = 15.sp, color = Blue, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clickable(onClick = onTips).padding(vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+fun RetestRound(onExit: () -> Unit, onHouse: () -> Unit, onAgain: () -> Unit, onTips: () -> Unit) {
+    val round = remember { RtSession.current() }
+    val ss = RtSession
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        TopBar("📘 מבחן חוזר באנגלית", onExit)
+        if (ss.index < round.size) {
+            if (ss.index == 0) { RetestHeader(onTips); Spacer(Modifier.height(8.dp)) }
+            LinearProgressIndicator(
+                progress = { ss.index.toFloat() / round.size },
+                modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)),
+                color = Pink, trackColor = Color.White,
+            )
+            val item = round[ss.index]
+            Text(
+                "שאלה ${ss.index + 1} מתוך ${round.size}   ·   ${item.part.emoji} ${item.part.title}   ·   ⭐ ${ss.earned}",
+                fontSize = 15.sp, color = Ink, modifier = Modifier.padding(vertical = 8.dp),
+            )
+            Stats.shown("retest", "${ss.index}: ${item.kind} ${item.key}")
+            key(ss.index) {
+                val buddy = remember { randomBuddy() }
+                CompositionLocalProvider(LocalBuddy provides buddy) {
+                    RtQuestion(item) { ok, pts, up ->
+                        rtRecord(item, ok, pts, up)
+                        if (ok) ss.correct++
+                        ss.earned += maxOf(pts, 0)
+                        if (ss.index + 1 == round.size) ss.bonus = Store.finishSession()
+                        ss.index++
+                    }
+                }
+            }
+        } else {
+            Summary(ss.correct, round.size, ss.earned, ss.bonus, again = onAgain, onHouse = onHouse, onExit = onExit)
+            Spacer(Modifier.height(10.dp))
+            BigButton("💡 איך פותרים כל חלק במבחן", Color(0xFF7FA8C9), onClick = onTips)
+        }
+    }
+}
+
+@Composable
+fun RtQuestion(item: RtItem, onDone: (ok: Boolean, pts: Int, levelUp: Boolean) -> Unit) {
+    when (item.kind) {
+        RtKind.LISTEN -> RtTextQuestion(RT_LISTEN[item.a], item.b, listen = true, onDone = onDone)
+        RtKind.READ -> RtTextQuestion(RT_READ[item.a], item.b, listen = false, onDone = onDone)
+        RtKind.MEANING -> RtMeaning(item.word, onDone)
+        RtKind.SHORT -> RtShort(item.word, onDone)
+        RtKind.BANK -> RtBankQ(RT_BANKS[item.a], item.b, onDone)
+        RtKind.SORT -> RtSort(item.a, onDone)
+        RtKind.PIC -> RtPic(item.a, onDone)
+        RtKind.QW_MEAN -> RtQwMeaning(item.a, onDone)
+        RtKind.QW -> RtQw(item.a, onDone)
+        RtKind.WRITE -> RtWriteQ(item.a, onDone)
+    }
+}
+
+// ---------- Shared pieces ----------
+
+/** The instruction like on the test page: English, and the Hebrew under it. */
+@Composable
+private fun TestHeading(en: String, he: String) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(en, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.fillMaxWidth())
+        }
+        Text(he, fontSize = 15.sp, color = Purple, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun RtResult(ok: Boolean, pts: Int, wrongText: String) {
+    val praise = remember { listOf("מעולה!", "כל הכבוד!", "אלופה!", "יש!", "מדהים!", "בדיוק!").random() }
+    BoniSays(
+        if (ok) "$praise +$pts ⭐" else "לא נורא! $wrongText",
+        if (ok) BoniMood.CHEER else BoniMood.HAPPY,
+        if (ok) Color(0xFF1F8A57) else Color(0xFFB85C00),
+        size = 60.dp, fontSize = 18,
+    )
+}
+
+@Composable
+private fun NextButton(onClick: () -> Unit) {
+    BigButton(if (Speaker.speaking) "🔊 ..." else "הבא", Purple, enabled = !Speaker.speaking, onClick = onClick)
+}
+
+@Composable
+private fun EnglishLine(text: String, size: Int = 22, color: Color = Ink, speak: Boolean = true) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Text(
+            (if (speak) "🔊 " else "") + text, fontSize = size.sp, fontWeight = FontWeight.Bold, color = color,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
+                .clickable(enabled = speak) { Speaker.speak(text.replace("___", "blank")) }.padding(12.dp),
+        )
+    }
+}
+
+@Composable
+private fun RtField(text: String, enabled: Boolean, onChange: (String) -> Unit, onDone: () -> Unit, oneLine: Boolean = true) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { if (enabled) onChange(it) },
+            singleLine = oneLine,
+            minLines = if (oneLine) 1 else 2,
+            textStyle = TextStyle(fontSize = 22.sp, color = Ink),
+            // No suggestions from the keyboard: she writes it herself.
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.None, keyboardType = KeyboardType.Password, autoCorrectEnabled = false,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(onDone = { onDone() }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** Sentences of a text, one per line (the lines of a letter stay as they are). */
+private fun sentencesOf(text: String): List<String> =
+    text.split("\n").flatMap { it.split(Regex("(?<=[.!?])\\s+")) }.map { it.trim() }.filter { it.isNotEmpty() }
+
+/** The text: the sentence with the answer in color (after answering), or tap-to-choose a sentence. */
+@Composable
+private fun PassageCard(text: String, highlight: String?, chosen: String? = null, onTap: ((String) -> Unit)? = null) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
+                .border(2.dp, Blue.copy(alpha = 0.4f), RoundedCornerShape(16.dp)).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            sentencesOf(text).forEach { s ->
+                val hit = highlight != null && highlight.isNotEmpty() && s.contains(highlight, ignoreCase = true)
+                val bg = when {
+                    hit -> Color(0xFFFFF0A8)
+                    chosen == s -> Color(0xFFE9E1FF)
+                    else -> Color.Transparent
+                }
+                Text(
+                    s, fontSize = 18.sp, color = Ink, fontWeight = if (hit) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(bg)
+                        .clickable(enabled = onTap != null) { onTap?.invoke(s) }.padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+// ---------- Listening and reading ----------
+
+@Composable
+fun RtTextQuestion(t: RtText, qi: Int, listen: Boolean, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val q = t.qs[qi]
+    when (q.kind) {
+        RqKind.MC, RqKind.TF -> RtTextChoice(t, q, listen, onDone)
+        RqKind.FILL -> RtTextFill(t, q, onDone)
+        RqKind.OPEN -> RtTextOpen(t, q, onDone)
+    }
+}
+
+@Composable
+private fun ListenButton(t: RtText) {
+    Text(
+        "🔊 להקשיב להודעה", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Purple)
+            .clickable { Speaker.speak(t.text) }.padding(vertical = 16.dp),
+    )
+}
+
+/** Choose (or True / False). Listening: hear it (no text) and choose; after answering the text is shown. */
+@Composable
+private fun RtTextChoice(t: RtText, q: RtQ, listen: Boolean, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val options = remember { if (q.kind == RqKind.TF) listOf("True", "False") else q.options.shuffled() }
+    val answer = options.indexOf(q.options[0])
+    var chosen by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(Unit) { if (listen) Speaker.speak(t.text) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        when {
+            listen -> TestHeading("Listen and circle the correct answer.", "האזיני להודעה ובחרי את התשובה הנכונה")
+            q.kind == RqKind.TF -> TestHeading("Write True or False.", "קראי את הטקסט: נכון (True) או לא נכון (False)?")
+            else -> TestHeading("Read the text and circle the correct answer.", "קראי את הטקסט ובחרי את התשובה הנכונה")
+        }
+        if (listen) {
+            if (chosen < 0) ListenButton(t) else PassageCard(t.text, q.evidence)
+        } else PassageCard(t.text, if (chosen >= 0) q.evidence else null)
+        EnglishLine(q.q, 21, Blue)
+        OptionGrid(options, answer, chosen, true) { chosen = it; Stats.picked(options[it]) }
+        if (chosen >= 0) {
+            val ok = chosen == answer
+            val miss = Store.miss(10)
+            RtResult(ok, 3, "התשובה מסומנת בצהוב בטקסט 👆")
+            NextButton { onDone(ok, if (ok) 3 else -miss, true) }
+        }
+    }
+}
+
+/** Complete the sentence with a word from the text. */
+@Composable
+private fun RtTextFill(t: RtText, q: RtQ, onDone: (Boolean, Int, Boolean) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf<Boolean?>(null) }
+    val check = {
+        if (text.isNotBlank() && result == null) {
+            Stats.picked(text)
+            val typed = normalize(text).trim('.', ' ')
+            result = q.accept.any { it.lowercase() == typed }
+        }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TestHeading("Complete the sentences.", "השלימי את המשפט. התשובה כתובה בטקסט: מחפשים אותה ומעתיקים")
+        PassageCard(t.text, if (result != null) q.evidence else null)
+        EnglishLine(q.q, 21, Blue)
+        RtField(text, result == null, { text = it }, check)
+        val r = result
+        if (r == null) BigButton("בדיקה ✓", Purple, enabled = text.isNotBlank()) { check() }
+        else {
+            RtResult(r, 5, "התשובה: ${q.accept[0]}. היא מסומנת בצהוב בטקסט 👆")
+            EnglishLine(q.q.replace("___", q.accept[0]), 19, Color(0xFF1F8A57))
+            NextButton { onDone(r, if (r) 5 else 0, true) }
+        }
+    }
+}
+
+/** An open question, in two steps: find the sentence with the answer, then write the answer in English. */
+@Composable
+private fun RtTextOpen(t: RtText, q: RtQ, onDone: (Boolean, Int, Boolean) -> Unit) {
+    var chosen by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf<Boolean?>(null) }
+    var text by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf<Boolean?>(null) }
+    val check = {
+        if (text.isNotBlank() && result == null) {
+            Stats.picked(text)
+            val typed = text.lowercase()
+            result = !text.any { it in 'א'..'ת' } && q.accept.any { typed.contains(it) }
+        }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TestHeading("Answer the questions.", "עני על השאלה באנגלית. קודם מוצאים בטקסט את המשפט עם התשובה")
+        EnglishLine(q.q, 21, Blue)
+        if (found == null) {
+            Prompt("שלב 1: לחצי על המשפט בטקסט שיש בו את התשובה 👇")
+            PassageCard(t.text, null, chosen) { s -> chosen = s }
+            BigButton("זה המשפט ✓", Green, enabled = chosen != null) {
+                Stats.picked("line: $chosen")
+                found = chosen?.contains(q.evidence, ignoreCase = true) == true
+            }
+        } else {
+            PassageCard(t.text, q.evidence)
+            if (found == true) Text("✅ מצאת את המשפט הנכון!", fontSize = 17.sp, color = Color(0xFF1F8A57), fontWeight = FontWeight.Bold)
+            else Text("המשפט עם התשובה מסומן בצהוב 👆", fontSize = 17.sp, color = Color(0xFFB85C00), fontWeight = FontWeight.Bold)
+            Prompt("שלב 2: כתבי את התשובה באנגלית (אפשר להעתיק מהמשפט):")
+            RtField(text, result == null, { text = it }, check, oneLine = false)
+            val r = result
+            if (r == null) BigButton("בדיקה ✓", Purple, enabled = text.isNotBlank()) { check() }
+            else {
+                RtResult(r, 6, "כותבים באנגלית, מהטקסט.")
+                Text("תשובה טובה:", fontSize = 16.sp, color = Purple)
+                EnglishLine(q.model, 20, Color(0xFF1F8A57))
+                // A right answer without finding the sentence first is right, but the level stays.
+                NextButton { onDone(r, if (r) (if (found == true) 6 else 4) else 0, found == true) }
+            }
+        }
+    }
+}
+
+// ---------- Words, step by step ----------
+
+/** Step 1: the word alone, pick its Hebrew. */
+@Composable
+fun RtMeaning(word: String, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val he = rtHe(word)
+    val options = remember { (WORDS.filter { it.en != word && it.he != he }.shuffled().take(3).map { it.he } + he).shuffled() }
+    var chosen by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(Unit) { Speaker.speak(word) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Prompt("מילה מהרשימה! מה הפירוש שלה?")
+        WordCard(word, english = true)
+        OptionGrid(options, options.indexOf(he), chosen, false) { chosen = it; Stats.picked(options[it]) }
+        if (chosen >= 0) {
+            val ok = options[chosen] == he
+            val miss = Store.miss(10)
+            RtResult(ok, 3, "$word = $he")
+            NextButton { onDone(ok, if (ok) 3 else -miss, true) }
+        }
+    }
+}
+
+/** Step 2: the word in a short sentence, 3 words to choose from. */
+@Composable
+fun RtShort(word: String, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val sentence = RT_SHORT[word] ?: "___"
+    val options = remember {
+        val others = WORDS.map { it.en }.filter { it != word && RT_SHORT[it] != null && it.lowercase() != word.lowercase() }.shuffled().take(2)
+        (others + word).shuffled()
+    }
+    var chosen by remember { mutableIntStateOf(-1) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TestHeading("Complete the sentence.", "איזו מילה מתאימה למשפט?")
+        EnglishLine(sentence, 24)
+        OptionGrid(options, options.indexOf(word), chosen, true) {
+            chosen = it
+            Stats.picked(options[it])
+            Speaker.speak(sentence.replace("___", word).replace(Regex("\\(.*\\)"), ""))
+        }
+        if (chosen >= 0) {
+            val ok = options[chosen] == word
+            val miss = Store.miss(10)
+            RtResult(ok, 4, "$word = ${rtHe(word)}")
+            EnglishLine(sentence.replace("___", word), 20, Color(0xFF1F8A57))
+            Text("${word} = ${rtHe(word)}", fontSize = 17.sp, color = Purple, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            NextButton { onDone(ok, if (ok) 4 else -miss, true) }
+        }
+    }
+}
+
+/** Step 3, like the test: a sentence and the whole word bank. Tap a word, then check. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RtBankQ(bank: RtBank, si: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val (sentence, word) = bank.sentences[si]
+    val words = remember { bank.words.shuffled() }
+    var selected by remember { mutableStateOf<String?>(null) }
+    var result by remember { mutableStateOf<Boolean?>(null) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TestHeading("Complete the sentences.", "השלימי את המשפט עם המילה המתאימה מהמחסן")
+        EnglishLine(sentence.replace("___", selected?.let { "[$it]" } ?: "_______"), 22, speak = false)
+        Text("💡 קראי את כל המשפט. מה הוא אומר? איזו מילה נותנת לו משמעות?", fontSize = 14.sp, color = Purple)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                words.forEach { b ->
+                    val on = selected == b
+                    val bg = when {
+                        result != null && b == word -> Green
+                        result == false && on -> Red
+                        on -> MarkBg
+                        else -> Color.White
+                    }
+                    Text(
+                        b, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = if (bg == Green || bg == Red) Color.White else Ink,
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(bg)
+                            .border(if (on) 3.dp else 2.dp, Purple.copy(alpha = if (on) 1f else 0.4f), RoundedCornerShape(12.dp))
+                            .clickable(enabled = result == null) { selected = b; Speaker.speak(b) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+        val r = result
+        if (r == null) BigButton(if (selected == null) "בוחרים מילה ואז בודקים" else "בדיקה ✓", Green, enabled = selected != null) {
+            Stats.picked(selected ?: "")
+            result = selected == word
+            Speaker.speak(sentence.replace("___", word).replace(Regex("\\(.*\\)"), ""))
+        } else {
+            RtResult(r, 5, "המילה המתאימה: $word (${rtHe(word)})")
+            EnglishLine(sentence.replace("___", word), 20, Color(0xFF1F8A57))
+            if (!r) selected?.let { Text("$it = ${rtHe(it)}, וזה לא מתאים כאן", fontSize = 16.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+            NextButton { onDone(r, if (r) 5 else 0, true) }
+        }
+    }
+}
+
+// ---------- Sort into columns ----------
+
+@Composable
+fun RtSort(i: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val (word, cat) = RT_SORT[i]
+    val cats = RtCat.entries
+    var chosen by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(Unit) { Speaker.speak(word) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TestHeading("Write the words in the correct column.", "לאיזו עמודה המילה שייכת?")
+        WordCard(word, english = true)
+        OptionGrid(cats.map { "${it.en} (${it.he})" }, cats.indexOf(cat), chosen, false) { chosen = it; Stats.picked(cats[it].en) }
+        if (chosen >= 0) {
+            val ok = cats[chosen] == cat
+            val miss = Store.miss(10)
+            RtResult(ok, 3, "$word = ${rtHe(word)}, וזה ${cat.he} (${cat.en})")
+            Text(cat.how, fontSize = 16.sp, color = Purple, modifier = Modifier.fillMaxWidth())
+            if (!ok) Text("ו${cats[chosen].he}: ${cats[chosen].how.substringAfter("= ")}", fontSize = 15.sp, color = Ink, modifier = Modifier.fillMaxWidth())
+            NextButton { onDone(ok, if (ok) 3 else -miss, true) }
+        }
+    }
+}
+
+// ---------- Choose the picture ----------
+
+@Composable
+fun RtPic(i: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val (sentence, right, wrong) = RT_PICS[i]
+    val options = remember { listOf(right, wrong).shuffled() }
+    var chosen by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(Unit) { Speaker.speak(sentence) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TestHeading("Choose the correct picture.", "בחרי את התמונה שמתאימה למשפט")
+        EnglishLine(sentence, 22)
+        OptionGrid(options, options.indexOf(right), chosen, true) { chosen = it; Stats.picked(options[it]) }
+        if (chosen >= 0) {
+            val ok = options[chosen] == right
+            val miss = Store.miss(10)
+            RtResult(ok, 3, "קוראים כל מילה במשפט ובודקים בתמונה")
+            NextButton { onDone(ok, if (ok) 3 else -miss, true) }
+        }
+    }
+}
+
+// ---------- Question words ----------
+
+@Composable
+fun RtQwMeaning(i: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val (en, he) = RT_QWORDS[i]
+    val options = remember { (RT_QWORDS.filter { it.first != en }.shuffled().take(3).map { it.second } + he).shuffled() }
+    var chosen by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(Unit) { Speaker.speak(en) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Prompt("מילת שאלה! היא אומרת מה רוצים לדעת. מה הפירוש?")
+        WordCard(en, english = true)
+        OptionGrid(options, options.indexOf(he), chosen, false) { chosen = it; Stats.picked(options[it]) }
+        if (chosen >= 0) {
+            val ok = options[chosen] == he
+            val miss = Store.miss(10)
+            RtResult(ok, 3, "$en = $he")
+            NextButton { onDone(ok, if (ok) 3 else -miss, true) }
+        }
+    }
+}
+
+/** Which answer fits the question? (the question word tells what kind of answer). */
+@Composable
+fun RtQw(i: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val (question, kind) = RT_QW[i]
+    val right = remember { kind.answers.random() }
+    val options = remember { (RtAns.entries.filter { it != kind }.shuffled().take(2).map { it.answers.random() } + right).shuffled() }
+    var chosen by remember { mutableIntStateOf(-1) }
+    val qWord = RT_QWORDS.filter { question.startsWith(it.first + " ") }.maxByOrNull { it.first.length }
+    LaunchedEffect(Unit) { Speaker.speak(question) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TestHeading("Which answer fits the question?", "איזו תשובה מתאימה לשאלה? מילת השאלה אומרת מה מחפשים")
+        EnglishLine(question, 22, Blue)
+        OptionGrid(options, options.indexOf(right), chosen, true) { chosen = it; Stats.picked(options[it]) }
+        if (chosen >= 0) {
+            val ok = options[chosen] == right
+            val miss = Store.miss(10)
+            RtResult(ok, 3, qWord?.let { "${it.first} = ${it.second}, אז מחפשים תשובה כזאת" } ?: "")
+            qWord?.let { Text("${it.first} = ${it.second}", fontSize = 18.sp, color = Purple, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
+            NextButton { onDone(ok, if (ok) 3 else -miss, true) }
+        }
+    }
+}
+
+// ---------- Writing: There is / There are + adjective ----------
+
+/** What a sentence about the picture still needs (empty = good). */
+fun rtWriteIssues(w: RtWrite, s: String): List<String> {
+    val ws = s.lowercase().replace("there's", "there is").split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+    return buildList {
+        if (s.any { it in 'א'..'ת' }) { add("כותבים רק באנגלית"); return@buildList }
+        if (ws.size < 4) add("משפט צריך לפחות 4 מילים, למשל: ${w.sentence}")
+        val isOne = ws.size >= 2 && ws[0] == "there" && ws[1] == "is"
+        val isMany = ws.size >= 2 && ws[0] == "there" && ws[1] == "are"
+        if (!isOne && !isMany) { add("מתחילים ב-There is (דבר אחד) או There are (כמה דברים)"); return@buildList }
+        val after = ws.getOrNull(2) ?: ""
+        if (isOne && after !in setOf("a", "an", "one")) add("אחרי There is בא דבר אחד: a / an (למשל There is a big tree.)")
+        if (isMany && (after !in RT_MANY || after == "a" && ws.getOrNull(3) != "lot")) add("אחרי There are באים כמה דברים: two / three / a lot of (למשל There are two small cats.)")
+        val nounAt = ws.indexOfFirst { it == w.noun || it == w.plural }
+        if (nounAt < 0) add("כתבי על מה שיש בתמונה: ${w.noun} (אחד) / ${w.plural} (הרבה)")
+        else {
+            if (isOne && ws[nounAt] == w.plural && w.plural != w.noun) add("There is = אחד, אז כותבים ${w.noun} ולא ${w.plural}")
+            if (isMany && ws[nounAt] == w.noun && w.plural != w.noun) add("There are = כמה, אז כותבים ${w.plural} (ברבים)")
+        }
+        val adjAt = ws.indexOfFirst { it in RT_ADJ }
+        if (adjAt < 0) add("חסר תואר (מילה שמתארת): big, small, pretty, happy, red...")
+        else if (nounAt in 0 until adjAt) add("באנגלית התואר בא לפני השם: a big tree (ולא a tree big)")
+        val known = DIC_VOCAB + RT_ADJ + RT_WRITE.flatMap { listOf(it.noun, it.plural) } + RT_MANY
+        val bad = s.split(Regex("\\s+")).filter { it.isNotBlank() }.filterIndexed { i, x ->
+            val l = x.lowercase().trim('.', '!', ',', '?')
+            l !in known && !dicRealWord(x, i == 0)
+        }
+        if (bad.isNotEmpty()) add("לא מכירה את המילים: ${bad.joinToString(", ")}. כותבים מילים אמיתיות, בכתיב נכון")
+    }
+}
+
+/**
+ * Writing in steps: level 0 = is or are? level 1 = build the sentence from tiles,
+ * level 2+ = write a sentence of her own about the picture (like the test).
+ */
+@Composable
+fun RtWriteQ(i: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val w = RT_WRITE[i]
+    when (rtLevel(rtWrKey(i))) {
+        0 -> RtIsAre(w, onDone)
+        1 -> RtWriteOrder(w, onDone)
+        else -> RtWriteOwn(w, onDone)
+    }
+}
+
+@Composable
+private fun PictureBox(emoji: String) {
+    Text(
+        emoji, fontSize = 64.sp, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFFEFF8E8)).padding(14.dp),
+    )
+}
+
+@Composable
+private fun RtIsAre(w: RtWrite, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val right = if (w.sentence.startsWith("There is")) "is" else "are"
+    val options = remember { listOf("is", "are") }
+    var chosen by remember { mutableIntStateOf(-1) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TestHeading("There is or There are?", "דבר אחד = There is. כמה דברים = There are")
+        PictureBox(w.emoji)
+        EnglishLine(w.sentence.replaceFirst(" $right ", " ___ "), 22, speak = false)
+        OptionGrid(options, options.indexOf(right), chosen, true) { chosen = it; Stats.picked(options[it]); Speaker.speak(w.sentence) }
+        if (chosen >= 0) {
+            val ok = options[chosen] == right
+            val miss = Store.miss(10)
+            RtResult(ok, 3, if (right == "is") "יש כאן דבר אחד, אז There is" else "יש כאן כמה, אז There are")
+            EnglishLine(w.sentence, 20, Color(0xFF1F8A57))
+            NextButton { onDone(ok, if (ok) 3 else -miss, true) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RtWriteOrder(w: RtWrite, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val tiles = remember { w.sentence.split(" ").withIndex().toList().let { l -> var s = l.shuffled(); while (s == l && l.size > 1) s = l.shuffled(); s } }
+    val used = remember { mutableStateListOf<Int>() }
+    var result by remember { mutableStateOf<Boolean?>(null) }
+    val built = used.joinToString(" ") { i -> tiles.first { it.index == i }.value }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TestHeading("Write a sentence about the picture.", "בני משפט על התמונה: There is / There are + תואר + שם")
+        PictureBox(w.emoji)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                built.ifEmpty { "..." }, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).padding(12.dp),
+            )
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                tiles.forEach { (i, t) ->
+                    val taken = i in used
+                    Text(
+                        t, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = if (taken) Color.LightGray else Ink,
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (taken) Color(0xFFF0F0F0) else MarkBg)
+                            .border(2.dp, Purple.copy(alpha = if (taken) 0.1f else 0.5f), RoundedCornerShape(12.dp))
+                            .clickable(enabled = !taken && result == null) { used.add(i) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+        val r = result
+        if (r == null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BigButton("⌫ מחיקה", Orange, Modifier.weight(1f), enabled = used.isNotEmpty()) { used.removeAt(used.size - 1) }
+                BigButton("בדיקה ✓", Green, Modifier.weight(1f), enabled = used.size == tiles.size) {
+                    Stats.picked(built)
+                    result = built == w.sentence
+                    Speaker.speak(w.sentence)
+                }
+            }
+        } else {
+            RtResult(r, 4, "הסדר: There is/are, כמה, תואר, שם")
+            EnglishLine(w.sentence, 20, Color(0xFF1F8A57))
+            NextButton { onDone(r, if (r) 4 else 0, true) }
+        }
+    }
+}
+
+@Composable
+private fun RtWriteOwn(w: RtWrite, onDone: (Boolean, Int, Boolean) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var issues by remember { mutableStateOf<List<String>?>(null) }
+    var tries by remember { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TestHeading("Write a sentence describing the picture. Use There is / There are and an adjective.", "כתבי משפט על התמונה עם There is / There are ותואר ✍️")
+        PictureBox(w.emoji)
+        RtField(text, issues?.isEmpty() != true, { text = it; issues = null }, {}, oneLine = false)
+        val iss = issues
+        when {
+            iss == null -> BigButton("בדיקה ✓", Purple, enabled = text.isNotBlank()) {
+                Stats.picked(text)
+                issues = rtWriteIssues(w, text)
+                tries++
+            }
+            iss.isNotEmpty() -> {
+                BoniSays("כמעט! עוד קצת:", BoniMood.HAPPY, Color(0xFFB85C00), size = 56.dp, fontSize = 17)
+                iss.forEach { Text("• $it", fontSize = 17.sp, color = Ink) }
+                if (tries >= 2) {
+                    Text("דוגמה:", fontSize = 16.sp, color = Purple)
+                    EnglishLine(w.sentence, 20, Color(0xFF1F8A57))
+                    TextButton(onClick = { onDone(false, 0, true) }, modifier = Modifier.fillMaxWidth()) { Text("לדלג ➜", fontSize = 17.sp) }
+                }
+            }
+            else -> {
+                RtResult(true, 6, "")
+                EnglishLine(text.trim(), 20, Color(0xFF1F8A57))
+                // Right on the first try moves up; after fixing it, right but the level stays.
+                NextButton { onDone(true, if (tries == 1) 6 else 3, tries == 1) }
+            }
+        }
+    }
+}
+
+// ---------- Tips ----------
+
+@Composable
+fun RetestTips(onBack: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        TopBar("💡 איך פותרים את המבחן", onBack)
+        Text("📘 ${Store.retestText()}", fontSize = 17.sp, color = Ink, fontWeight = FontWeight.Bold)
+        RtTip(
+            "👂 שמיעה",
+            "קודם קוראים את השאלות, ורק אז מקשיבים. ככה יודעים מה לחפש.",
+            "When = מתי (יום), What time = באיזו שעה, Where = איפה, What = מה, Why = למה, Who = מי.",
+        )
+        RtTip(
+            "✏️ השלמת משפטים ממחסן מילים",
+            "1. קוראים את כל המשפט ומבינים מה הוא אומר.",
+            "2. כותבים ליד כל מילה במחסן מה הפירוש שלה.",
+            "3. מכניסים מילה ובודקים שהמשפט נשמע הגיוני. מילה שהשתמשו בה, מוחקים מהמחסן.",
+        )
+        RtTip(
+            "🗂️ מיון מילים",
+            RtCat.PLACE.how, RtCat.VERB.how, RtCat.ADJ.how, RtCat.FOOD.how,
+            "בוחרים רק 8 מילים, את אלה שבטוחים בהן.",
+        )
+        RtTip(
+            "📖 הבנת הנקרא",
+            "התשובה תמיד כתובה בטקסט! מוצאים בשאלה מילה חשובה ומחפשים אותה בטקסט.",
+            "בהשלמת משפט ובשאלה פתוחה מעתיקים את המילים מהטקסט, באנגלית (לא בעברית).",
+            "True = נכון, False = לא נכון. בודקים כל מילה: hot או cold? in front of או behind?",
+        )
+        RtTip(
+            "✍️ כתיבה",
+            "דבר אחד: There is a big tree.",
+            "כמה דברים: There are two small cats.",
+            "הסדר: There is/are + כמה (a / two) + תואר (big, happy, red) + שם (tree, cats).",
+        )
+    }
+}
+
+@Composable
+private fun RtTip(title: String, vararg lines: String) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Purple)
+        lines.forEach { Text(it, fontSize = 16.sp, color = Ink) }
+    }
+}

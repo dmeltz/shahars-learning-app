@@ -36,7 +36,7 @@ fun jobScore(t: WorkTask): Double = when (t) {
     WorkTask.ENGLISH -> share(Store.knownCount(), Store.words.size)
     WorkTask.PHONICS -> focusStage().let { share(stageKnown(it), it.items.size) }
     WorkTask.PREP -> prepAreaScore(weakestPrepArea())
-    WorkTask.SCIENCE, WorkTask.DICTATION -> 0.0
+    WorkTask.SCIENCE, WorkTask.DICTATION, WorkTask.RETEST -> 0.0
 }
 
 /** Where the boss's job opens: a sounds stage id or a prep area name (null for the others). */
