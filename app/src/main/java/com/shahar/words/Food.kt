@@ -16,7 +16,7 @@ import org.json.JSONObject
  */
 
 /**
- * A food in the grocery store. [price] is in shekels (1 ₪ = 1 ⭐) for one [unit] ("kilo of rice") or,
+ * A food in the grocery store. [price] is in shekels (the kid's money) for one [unit] ("kilo of rice") or,
  * when [unit] is empty, for one piece ("banana"). [plural] is for more than one piece.
  */
 data class Food(
@@ -299,7 +299,7 @@ object Hunger {
 /** Girl friends (for the Hebrew news line). */
 private fun isGirl(b: Buddy): Boolean = b.id.endsWith("_g") || b.id in setOf("boni", "mika", "pitzi", "blocky", "lola", "roni")
 
-/** "מיקה הלכה לבד למכולת וקנתה 🍝🍎 (-22 ⭐)" */
+/** "מיקה הלכה לבד למכולת וקנתה 🍝🍎 (-22 ₪)" */
 fun boughtAloneNews(b: Buddy, items: List<String>, cost: Int): String =
-    if (isGirl(b)) "${b.he} הלכה לבד למכולת וקנתה ${foodEmojis(items)} (‎-$cost ⭐)"
-    else "${b.he} הלך לבד למכולת וקנה ${foodEmojis(items)} (‎-$cost ⭐)"
+    if (isGirl(b)) "${b.he} הלכה לבד למכולת וקנתה ${foodEmojis(items)} (‎-$cost ₪)"
+    else "${b.he} הלך לבד למכולת וקנה ${foodEmojis(items)} (‎-$cost ₪)"

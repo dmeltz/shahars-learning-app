@@ -90,7 +90,7 @@ fun visitLines(h: HouseView): List<String> = listOf(
     "היי ${Store.name}! ${Store.g("ברוכה הבאה", "ברוך הבא")} 👋",
     "כיף שבאת לבקר! 🎉",
     "רוצה לראות את כל הבית של ${h.name}? 🏠",
-    "${h.name} ${if (h.profile == TOMER) "קנה" else "קנתה"} את כל זה בנקודות מתרגול ⭐",
+    "${h.name} ${if (h.profile == TOMER) "קנה" else "קנתה"} את כל זה בשקלים מהעבודה 💰",
     "אנחנו גרים כאן אצל ${h.name} 💜",
 )
 

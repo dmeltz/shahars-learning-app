@@ -137,6 +137,11 @@ object Store {
 
     /** Who is playing. null until someone picks on a fresh install. Each kid has their own saved data. */
     var profile by mutableStateOf<String?>(null)
+    /**
+     * The kid's money, in shekels (₪): what they buy with in the town shops, the grocery and the shop menu.
+     * (Kept as "points" in the saved game, so old saves and the other device keep working.)
+     * Practice earns points (⭐); the boss turns them into shekels on pay day, [RATE] ₪ for each point.
+     */
     var points by mutableIntStateOf(0)
     var streak by mutableIntStateOf(0)
     var lastPracticeDay by mutableLongStateOf(-1L)
@@ -434,10 +439,16 @@ object Store {
         return out
     }
 
+    /** Shekels for each point earned at work (Daniel: points at work turn into shekels on pay day). */
+    const val RATE = 1
+
+    /** Points earned away from work (not used now: practice is only at work) go straight in, as shekels. */
+    private fun payNow(pts: Int) { points = maxOf(0, points + pts * RATE) }
+
     fun recordAnswer(w: Word, correct: Boolean, pts: Int) {
         val l = level(w)
         levels[w.en] = if (correct) minOf(l + 1, 5) else maxOf(l - 2, 0)
-        if (!Office.earn(pts)) points = maxOf(0, points + pts)
+        if (!Office.earn(pts)) payNow(pts)
         save()
         Stats.answered(w.en, correct, pts)
     }
@@ -445,7 +456,7 @@ object Store {
     fun recordPhonics(key: String, correct: Boolean, pts: Int) {
         val l = levels[key] ?: 0
         levels[key] = if (correct) minOf(l + 1, 5) else maxOf(l - 2, 0)
-        if (!Office.earn(pts)) points = maxOf(0, points + pts)
+        if (!Office.earn(pts)) payNow(pts)
         save()
         Stats.answered(key, correct, pts)
     }
@@ -454,7 +465,7 @@ object Store {
     fun recordPrep(key: String, correct: Boolean, delta: Int) {
         val l = levels[key] ?: 0
         levels[key] = if (correct) minOf(l + 1, 5) else maxOf(l - 2, 0)
-        if (!Office.earn(delta)) points = maxOf(0, points + delta)
+        if (!Office.earn(delta)) payNow(delta)
         save()
         Stats.answered(key, correct, delta)
     }
@@ -485,7 +496,7 @@ object Store {
             lastPracticeDay = t
         }
         // At work the bonus is part of the salary (paid by the boss on the way out).
-        if (!Office.bonus(bonus)) points += bonus
+        if (!Office.bonus(bonus)) payNow(bonus)
         save()
         Stats.close(finished = true)
         return bonus
@@ -646,7 +657,7 @@ object Store {
         if (p != null && profile != p) choose(p) else WordsWidget.updateAll(appContext)
     }
 
-    /** Parent gift: adds [n] points to [p]'s game, whether or not that kid is on screen. */
+    /** Parent gift: adds [n] shekels to [p]'s game, whether or not that kid is on screen. */
     @Synchronized
     fun addPoints(p: String, n: Int) {
         if (n <= 0) return
