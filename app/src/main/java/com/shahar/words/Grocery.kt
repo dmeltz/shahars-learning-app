@@ -516,7 +516,7 @@ fun RegisterDialog(onClose: () -> Unit) {
                         fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink,
                     )
                 }
-                Text("⭐ ${Store.points}", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Orange)
+                Text("💰 ${Store.points} ₪", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Orange)
             }
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 160.dp).clip(RoundedCornerShape(14.dp)).background(Color.White)
@@ -549,10 +549,10 @@ fun RegisterDialog(onClose: () -> Unit) {
                 LeaveLink("↩️ לצאת ולשלם אחר כך", onClose)
             } else {
                 if (broke) {
-                    Text("אין מספיק נקודות 😕 צריך לעבוד עוד קצת", fontSize = 18.sp, color = Orange, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                    Text("אין מספיק שקלים 😕 צריך לעבוד עוד קצת", fontSize = 18.sp, color = Orange, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 } else {
                     Text("💸 −$total ₪", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Green, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                    Text("נשאר לך ⭐ ${Store.points}", fontSize = 18.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                    Text("נשאר לך ${Store.points} ₪", fontSize = 18.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 }
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                 BigButton(if (broke) "סגירה" else "הביתה לאכול 🏠", Green, onClick = onClose)

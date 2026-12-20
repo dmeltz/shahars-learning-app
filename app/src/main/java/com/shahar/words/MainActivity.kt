@@ -219,10 +219,10 @@ fun TopBar(title: String, onBack: () -> Unit) {
         Spacer(Modifier.weight(1f))
         // At work the points go to the salary: show it growing.
         if (Office.atWork || Office.owed > 0) {
-            Text("💼 ${Office.owed}₪", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Orange)
+            Text("💼 ⭐${Office.owed}", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Orange)
             Spacer(Modifier.width(6.dp))
         }
-        Text("⭐ ${Store.points}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Text("💰 ${Store.points} ₪", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
         Spacer(Modifier.width(8.dp))
     }
 }
@@ -283,7 +283,7 @@ fun HomeScreen(go: (Screen) -> Unit) {
             Text("📝 מוכנה להכתבה: ${dicReadyCount()} מתוך ${DIC_WORDS.size} מילים", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Purple, textAlign = TextAlign.Center)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatBox("⭐ ${Store.points}", "נקודות", Orange, Modifier.weight(1f))
+            StatBox("💰 ${Store.points} ₪", "שקלים", Orange, Modifier.weight(1f))
             StatBox("🔥 ${Store.streak}", "ימים ברצף", Red, Modifier.weight(1f))
         }
         // Practice happens at work: the friend walks to the office building in the town.
@@ -468,7 +468,7 @@ fun WhoScreen(onPicked: () -> Unit) {
                 if (Store.profile == id) Text("(משחק עכשיו)", fontSize = 15.sp, color = Color.White)
             }
         }
-        Text("לכל אחד יש נקודות, בית וחברים משלו.", fontSize = 16.sp, color = Ink, textAlign = TextAlign.Center)
+        Text("לכל אחד יש שקלים, בית וחברים משלו.", fontSize = 16.sp, color = Ink, textAlign = TextAlign.Center)
     }
 }
 
@@ -505,7 +505,7 @@ fun PickStarterScreen(onPicked: () -> Unit) {
                 }
             }
         }
-        Text("את השאר אפשר לקנות אחר כך בחנות עם נקודות ⭐", fontSize = 15.sp, color = Ink, textAlign = TextAlign.Center)
+        Text("את השאר אפשר לקנות אחר כך בחנויות בעיר, בשקלים שמרוויחים בעבודה 💰", fontSize = 15.sp, color = Ink, textAlign = TextAlign.Center)
     }
 }
 
@@ -531,7 +531,7 @@ fun DeviceSettings() {
             title = { Text("של מי המכשיר הזה?", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("הנקודות, הבית והחברים של כל ילד נשמרים בכל מקרה.", fontSize = 15.sp)
+                    Text("השקלים, הבית והחברים של כל ילד נשמרים בכל מקרה.", fontSize = 15.sp)
                     data class Opt(val p: String?, val parent: Boolean, val label: String, val color: Color)
                     listOf(
                         Opt(SHAHAR, false, "המכשיר של שחר 🌸\nרק אנגלית", Pink),
