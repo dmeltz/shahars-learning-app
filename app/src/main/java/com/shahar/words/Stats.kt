@@ -24,6 +24,8 @@ object Stats {
     private var shownAt = 0L
     private var firstPickAt = 0L
     private val picks = mutableListOf<String>()
+    /** Words she tapped for their Hebrew on this question. */
+    private val taps = mutableListOf<String>()
 
     private fun openFile() = File(app.filesDir, "stats-open/current.jsonl")
     private fun outDir() = File(app.filesDir, "stats-out").apply { mkdirs() }
@@ -43,6 +45,46 @@ object Stats {
         shownAt = System.currentTimeMillis()
         firstPickAt = 0L
         picks.clear()
+        taps.clear()
+    }
+
+    /** The round file, with its first line written if it is new. */
+    private fun roundFile(): File {
+        val f = openFile()
+        if (!f.exists()) {
+            f.parentFile?.mkdirs()
+            f.writeText(JSONObject()
+                .put("type", "round")
+                .put("profile", Store.profile ?: "")
+                .put("area", area)
+                .put("start", LocalDateTime.now().format(stamp))
+                .put("build", Updater.currentBuild(app))
+                .put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
+                .toString() + "\n")
+        }
+        return f
+    }
+
+    /**
+     * She tapped a word to see it in Hebrew (Daniel): a "tap" line with the word, its Hebrew, where it was
+     * (text / question / option / sentence...) and the question on screen, to find what she doesn't understand.
+     */
+    fun tapped(word: String, he: String, where: String) {
+        taps += word
+        if (!::app.isInitialized || Store.parentDevice) return
+        try {
+            roundFile().appendText(JSONObject()
+                .put("type", "tap")
+                .put("time", LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_TIME).take(8))
+                .put("area", area)
+                .put("question", desc)
+                .put("word", word)
+                .put("he", he)
+                .put("where", where)
+                .toString() + "\n")
+        } catch (e: Exception) {
+            // Never let data collection break practice.
+        }
     }
 
     /** An option the kid tapped (or the word they typed). */
@@ -56,18 +98,7 @@ object Stats {
         // Parent device = test mode: parents' tries must not enter the kids' stats.
         if (!::app.isInitialized || Store.parentDevice) return
         try {
-            val f = openFile()
-            if (!f.exists()) {
-                f.parentFile?.mkdirs()
-                f.writeText(JSONObject()
-                    .put("type", "round")
-                    .put("profile", Store.profile ?: "")
-                    .put("area", area)
-                    .put("start", LocalDateTime.now().format(stamp))
-                    .put("build", Updater.currentBuild(app))
-                    .put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
-                    .toString() + "\n")
-            }
+            val f = roundFile()
             val now = System.currentTimeMillis()
             val toAnswer = (if (firstPickAt > 0) firstPickAt else now) - shownAt
             f.appendText(JSONObject()
@@ -80,6 +111,7 @@ object Stats {
                 .put("points", pts)
                 .put("seconds", if (shownAt > 0) toAnswer / 1000.0 else JSONObject.NULL)
                 .put("picked", JSONArray(picks))
+                .put("tapped", JSONArray(taps))
                 .toString() + "\n")
         } catch (e: Exception) {
             // Never let data collection break practice.
