@@ -47,7 +47,7 @@ object Speaker {
         tts = TextToSpeech(ctx.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts?.setLanguage(Locale.US)
-                tts?.setSpeechRate(0.85f)
+                tts?.setSpeechRate(NORMAL_RATE)
                 tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                     override fun onStart(id: String?) {}
                     override fun onDone(id: String?) = finished(id)
@@ -60,14 +60,20 @@ object Speaker {
         }
     }
 
+    /** Normal speed (single words always use it). */
+    const val NORMAL_RATE = 0.85f
+
     fun speak(text: String) {
         if (!ready) return
         n++
         val id = "u$n"
         speaking = true
+        // Sentences and texts are read slower for Shahar, faster as she succeeds (Daniel; rtSpeechRate in Retest.kt).
+        val rate = if (text.trim().contains(' ')) rtSpeechRate() else NORMAL_RATE
+        tts?.setSpeechRate(rate)
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
-        // Never stuck: give "next" back after a while even if the engine never reports the end.
-        main.postDelayed({ if (id == "u$n") speaking = false }, 8000L)
+        // Never stuck: give "next" back after a while even if the engine never reports the end (longer for long, slow texts).
+        main.postDelayed({ if (id == "u$n") speaking = false }, maxOf(8000L, (text.length * 90 / rate).toLong()))
     }
 
     fun shutdown() {
