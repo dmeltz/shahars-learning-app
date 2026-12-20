@@ -71,9 +71,30 @@ object Speaker {
         // Sentences and texts are read slower for Shahar, faster as she succeeds (Daniel; rtSpeechRate in Retest.kt).
         val rate = if (text.trim().contains(' ')) rtSpeechRate() else NORMAL_RATE
         tts?.setSpeechRate(rate)
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
+        // Some engines barely change with the rate, so a slow sentence is also read word by word with a
+        // little pause between them (Daniel didn't hear a difference): longer pauses the slower it is.
+        val gap = ((1f - rate / NORMAL_RATE) * 2 * 350).toLong()
+        val pieces = if (gap >= 60) slowPieces(text) else listOf(text)
+        if (pieces.size <= 1) tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
+        else pieces.forEachIndexed { i, piece ->
+            val last = i == pieces.size - 1
+            tts?.speak(piece, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, if (last) id else "$id-$i")
+            if (!last) tts?.playSilentUtterance(gap, TextToSpeech.QUEUE_ADD, "$id-s$i")
+        }
         // Never stuck: give "next" back after a while even if the engine never reports the end (longer for long, slow texts).
-        main.postDelayed({ if (id == "u$n") speaking = false }, maxOf(8000L, (text.length * 90 / rate).toLong()))
+        main.postDelayed({ if (id == "u$n") speaking = false }, maxOf(8000L, (text.length * 110 / rate).toLong()))
+    }
+
+    /** A sentence word by word (Daniel: a pause after every word). */
+    private fun slowPieces(text: String): List<String> {
+        val out = mutableListOf<String>()
+        var cur = mutableListOf<String>()
+        text.split(Regex("\\s+")).filter { it.isNotEmpty() }.forEach { w ->
+            cur.add(w)
+            if (cur.size >= 1) { out.add(cur.joinToString(" ")); cur = mutableListOf() }
+        }
+        if (cur.isNotEmpty()) out.add(cur.joinToString(" "))
+        return out
     }
 
     fun shutdown() {

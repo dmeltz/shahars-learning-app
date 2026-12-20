@@ -330,13 +330,12 @@ fun RtQuestion(item: RtItem, onDone: (ok: Boolean, pts: Int, levelUp: Boolean) -
 
 /** The instruction like on the test page: English, and the Hebrew under it. */
 @Composable
-private fun TestHeading(en: String, he: String) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            TapText(en, "instruction", "head:$en", 18, Ink, bold = true)
-        }
-        Text(he, fontSize = 15.sp, color = Purple, modifier = Modifier.fillMaxWidth())
-    }
+private fun TestHeading(@Suppress("UNUSED_PARAMETER") en: String, he: String) {
+    // Only the Hebrew, big and clear (Daniel: she can't really read the English instruction yet).
+    Text(
+        he, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Purple,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFF1ECFF)).padding(horizontal = 12.dp, vertical = 10.dp),
+    )
 }
 
 @Composable
@@ -713,7 +712,8 @@ fun RtSort(i: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TestHeading("Write the words in the correct column.", "לאיזו עמודה המילה שייכת?")
         WordCard(word, english = true)
-        OptionGrid(cats.map { "${it.en} (${it.he})" }, cats.indexOf(cat), chosen, false) { chosen = it; Stats.picked(cats[it].en) }
+        // Only the English column names, like in the test; tapping one shows its Hebrew in the bubble (Daniel).
+        RtOptions(cats.map { it.en }, cats.indexOf(cat), chosen) { chosen = it; Stats.picked(cats[it].en) }
         if (chosen >= 0) {
             val ok = cats[chosen] == cat
             val miss = Store.miss(10)
