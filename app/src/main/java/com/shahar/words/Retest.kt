@@ -118,7 +118,7 @@ private fun rtScore(key: String, full: Int = 2) = minOf(rtLevel(key).toDouble() 
 fun rtPartScore(p: RtPart): Double {
     val scores: List<Double> = when (p) {
         RtPart.LISTEN -> RT_LISTEN.flatMapIndexed { t, x -> x.qs.indices.map { rtScore(rtListenKey(t, it), 4) } }
-        RtPart.READ -> RT_READ.flatMapIndexed { t, x -> x.qs.indices.map { rtScore(rtReadKey(t, it)) } }
+        RtPart.READ -> RT_READ.flatMapIndexed { t, x -> x.qs.indices.map { rtScore(rtReadKey(t, it), 4) } }
         RtPart.BANK -> WORDS.map { rtScore(rtWordKey(it.en), RT_WORD_KNOWN) }
         RtPart.SORT -> RT_SORT.indices.map { rtScore(rtSortKey(it)) }
         RtPart.PIC -> RT_PICS.indices.map { rtScore(rtPicKey(it), 1) }
@@ -314,7 +314,7 @@ fun RetestRound(onExit: () -> Unit, onHouse: () -> Unit, onAgain: () -> Unit, on
 fun RtQuestion(item: RtItem, onDone: (ok: Boolean, pts: Int, levelUp: Boolean) -> Unit) {
     when (item.kind) {
         RtKind.LISTEN -> RtTextQuestion(RT_LISTEN[item.a], item.b, listen = true, level = rtLevel(item.key), onDone = onDone)
-        RtKind.READ -> RtTextQuestion(RT_READ[item.a], item.b, listen = false, onDone = onDone)
+        RtKind.READ -> RtTextQuestion(RT_READ[item.a], item.b, listen = false, level = rtLevel(item.key), onDone = onDone)
         RtKind.MEANING -> RtMeaning(item.word, onDone)
         RtKind.SHORT -> RtShort(item.word, onDone)
         RtKind.BANK -> RtBankQ(RT_BANKS[item.a], item.b, onDone)
@@ -434,9 +434,34 @@ private fun PassageCard(text: String, highlight: String?, chosen: String? = null
 
 // ---------- Listening and reading ----------
 
+/** How much of the text she reads now, and a button to hear it (slowly). */
 @Composable
-fun RtTextQuestion(t: RtText, qi: Int, listen: Boolean, level: Int = 0, onDone: (Boolean, Int, Boolean) -> Unit) {
-    val q = t.qs[qi]
+private fun ReadLabel(t: RtText) {
+    val n = sentencesOf(t.text).size
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (n == 1) "📖 משפט אחד מהטקסט" else if (n <= 3) "📖 $n משפטים מהטקסט" else "📖 הטקסט המלא, כמו במבחן",
+            fontSize = 15.sp, color = Purple, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Text("🔊 להקריא", fontSize = 16.sp, color = Blue, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { Speaker.speak(t.text) }.padding(6.dp))
+    }
+}
+
+/** What is wrong with a typed answer that is not real English (gibberish, Hebrew), or "" if it is fine. */
+fun rtNotWords(typed: String, passage: String): String {
+    if (typed.any { it in 'א'..'ת' }) return "כותבים באנגלית! מעתיקים את המילים מהטקסט ✍️"
+    val inText = passage.lowercase().split(Regex("[^a-z0-9']+")).toSet()
+    val bad = typed.split(Regex("\\s+")).filter { it.isNotBlank() }.filter { w ->
+        val l = w.lowercase().trim('.', ',', '!', '?')
+        l.isNotEmpty() && l !in inText && !dicRealWord(w, false)
+    }
+    return if (bad.isEmpty()) "" else "${bad.joinToString(", ")}: זו לא מילה באנגלית. מחפשים את התשובה בטקסט ומעתיקים אותה ✍️"
+}
+
+@Composable
+fun RtTextQuestion(t0: RtText, qi: Int, listen: Boolean, level: Int = 0, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val q = t0.qs[qi]
+    // Reading grows step by step too (Daniel): first the sentence with the answer, then about 3 sentences, then the whole text.
+    val t = remember { if (listen) t0 else t0.copy(text = listenClip(t0.text, q.evidence, level)) }
     when (q.kind) {
         RqKind.MC, RqKind.TF -> RtTextChoice(t, q, listen, level, onDone)
         RqKind.FILL -> RtTextFill(t, q, onDone)
@@ -461,7 +486,12 @@ private fun RtTextChoice(t: RtText, q: RtQ, listen: Boolean, level: Int, onDone:
     val options = remember { if (q.kind == RqKind.TF) listOf("True", "False") else q.options.shuffled() }
     val answer = options.indexOf(q.options[0])
     var chosen by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(Unit) { if (listen) Speaker.speak(clip) }
+    // Reading: the text is read out first, and the answer can be checked only after it (no guessing in 2 seconds).
+    var heard by remember { mutableStateOf(listen) }
+    LaunchedEffect(Unit) {
+        Speaker.speak(clip)
+        if (!listen) { delay(400); while (Speaker.speaking) delay(200); heard = true }
+    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when {
             listen -> TestHeading("Listen and circle the correct answer.", "האזיני להודעה ובחרי את התשובה הנכונה")
@@ -475,9 +505,12 @@ private fun RtTextChoice(t: RtText, q: RtQ, listen: Boolean, level: Int, onDone:
                 fontSize = 15.sp, color = Purple, fontWeight = FontWeight.Bold,
             )
             if (chosen < 0) ListenButton(clip) else PassageCard(clip, q.evidence)
-        } else PassageCard(t.text, if (chosen >= 0) q.evidence else null)
+        } else {
+            ReadLabel(t)
+            PassageCard(t.text, if (chosen >= 0) q.evidence else null)
+        }
         EnglishLine(q.q, 21, Blue, where = "question")
-        RtOptions(options, answer, chosen) { chosen = it; Stats.picked(options[it]) }
+        RtOptions(options, answer, chosen, enabled = heard) { chosen = it; Stats.picked(options[it]) }
         if (chosen >= 0) {
             val ok = chosen == answer
             val miss = Store.miss(10)
@@ -492,18 +525,24 @@ private fun RtTextChoice(t: RtText, q: RtQ, listen: Boolean, level: Int, onDone:
 private fun RtTextFill(t: RtText, q: RtQ, onDone: (Boolean, Int, Boolean) -> Unit) {
     var text by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<Boolean?>(null) }
+    var warn by remember { mutableStateOf("") }
     val check = {
         if (text.isNotBlank() && result == null) {
             Stats.picked(text)
-            val typed = normalize(text).trim('.', ' ')
-            result = q.accept.any { it.lowercase() == typed }
+            warn = rtNotWords(text, t.text)
+            if (warn.isEmpty()) {
+                val typed = normalize(text).trim('.', ' ')
+                result = q.accept.any { it.lowercase() == typed }
+            }
         }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TestHeading("Complete the sentences.", "השלימי את המשפט. התשובה כתובה בטקסט: מחפשים אותה ומעתיקים")
+        ReadLabel(t)
         PassageCard(t.text, if (result != null) q.evidence else null)
         EnglishLine(q.q, 21, Blue, where = "question")
-        RtField(text, result == null, { text = it }, check)
+        RtField(text, result == null, { text = it; warn = "" }, check)
+        if (warn.isNotEmpty()) Text(warn, fontSize = 16.sp, color = Color(0xFFB85C00), fontWeight = FontWeight.Bold)
         val r = result
         if (r == null) BigButton("בדיקה ✓", Purple, enabled = text.isNotBlank()) { check() }
         else {
@@ -521,15 +560,21 @@ private fun RtTextOpen(t: RtText, q: RtQ, onDone: (Boolean, Int, Boolean) -> Uni
     var found by remember { mutableStateOf<Boolean?>(null) }
     var text by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<Boolean?>(null) }
+    var warn by remember { mutableStateOf("") }
     val check = {
         if (text.isNotBlank() && result == null) {
             Stats.picked(text)
-            val typed = text.lowercase()
-            result = !text.any { it in 'א'..'ת' } && q.accept.any { typed.contains(it) }
+            // Gibberish (nn, gg...) or Hebrew is not an answer: she tries again (Daniel).
+            warn = rtNotWords(text, t.text)
+            if (warn.isEmpty()) {
+                val typed = text.lowercase()
+                result = q.accept.any { typed.contains(it) }
+            }
         }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TestHeading("Answer the questions.", "עני על השאלה באנגלית. קודם מוצאים בטקסט את המשפט עם התשובה")
+        ReadLabel(t)
         EnglishLine(q.q, 21, Blue, where = "question")
         if (found == null) {
             Prompt("שלב 1: לחצי על המשפט בטקסט שיש בו את התשובה 👇")
@@ -543,7 +588,8 @@ private fun RtTextOpen(t: RtText, q: RtQ, onDone: (Boolean, Int, Boolean) -> Uni
             if (found == true) Text("✅ מצאת את המשפט הנכון!", fontSize = 17.sp, color = Color(0xFF1F8A57), fontWeight = FontWeight.Bold)
             else Text("המשפט עם התשובה מסומן בצהוב 👆", fontSize = 17.sp, color = Color(0xFFB85C00), fontWeight = FontWeight.Bold)
             Prompt("שלב 2: כתבי את התשובה באנגלית (אפשר להעתיק מהמשפט):")
-            RtField(text, result == null, { text = it }, check, oneLine = false)
+            RtField(text, result == null, { text = it; warn = "" }, check, oneLine = false)
+            if (warn.isNotEmpty()) Text(warn, fontSize = 16.sp, color = Color(0xFFB85C00), fontWeight = FontWeight.Bold)
             val r = result
             if (r == null) BigButton("בדיקה ✓", Purple, enabled = text.isNotBlank()) { check() }
             else {
@@ -1008,7 +1054,7 @@ fun TapText(
 
 /** English answers, one per line: tap to mark (also by tapping a word, which shows its Hebrew), then check. */
 @Composable
-private fun RtOptions(options: List<String>, answer: Int, chosen: Int, onPick: (Int) -> Unit) {
+private fun RtOptions(options: List<String>, answer: Int, chosen: Int, enabled: Boolean = true, onPick: (Int) -> Unit) {
     var selected by remember(options) { mutableIntStateOf(-1) }
     options.forEachIndexed { i, o ->
         val marked = chosen < 0 && i == selected
@@ -1028,5 +1074,8 @@ private fun RtOptions(options: List<String>, answer: Int, chosen: Int, onPick: (
                 onWord = { if (chosen < 0) selected = i })
         }
     }
-    if (chosen < 0) BigButton(if (selected < 0) "בוחרים תשובה ואז בודקים" else "בדיקה ✓", Green, enabled = selected >= 0) { onPick(selected) }
+    if (chosen < 0) BigButton(
+        if (!enabled) "🔊 קודם מקשיבים לטקסט..." else if (selected < 0) "בוחרים תשובה ואז בודקים" else "בדיקה ✓",
+        Green, enabled = enabled && selected >= 0,
+    ) { onPick(selected) }
 }
