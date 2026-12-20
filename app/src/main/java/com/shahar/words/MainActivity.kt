@@ -58,6 +58,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -214,15 +215,18 @@ fun BigButton(
 fun TopBar(title: String, onBack: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = onBack) { Text("→ חזרה", fontSize = 18.sp) }
-        Spacer(Modifier.weight(1f))
-        Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink)
-        Spacer(Modifier.weight(1f))
+        // The title takes the room that is left (smaller, then cut with "…"); the money never breaks
+        // into a column of single letters (Daniel's report, 21.12).
+        Text(
+            title, fontSize = if (title.length > 14) 20.sp else 24.sp, fontWeight = FontWeight.Bold, color = Ink,
+            textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
         // At work the points go to the salary: show it growing.
         if (Office.atWork || Office.owed > 0) {
-            Text("💼 ⭐${Office.owed}", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Orange)
+            Text("💼 ⭐${Office.owed}", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Orange, maxLines = 1, softWrap = false)
             Spacer(Modifier.width(6.dp))
         }
-        Text("💰 ${Store.points} ₪", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Text("💰 ${Store.points} ₪", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink, maxLines = 1, softWrap = false)
         Spacer(Modifier.width(8.dp))
     }
 }
