@@ -287,7 +287,7 @@ fun RetestRound(onExit: () -> Unit, onHouse: () -> Unit, onAgain: () -> Unit, on
             )
             val item = round[ss.index]
             Text(
-                "שאלה ${ss.index + 1} מתוך ${round.size}   ·   ${item.part.emoji} ${item.part.title}   ·   ⭐ ${ss.earned}",
+                "שאלה ${ss.index + 1} מתוך ${round.size}  ·  ${item.part.emoji} ${item.part.title}  ·  ⭐\u00A0${ss.earned}",
                 fontSize = 15.sp, color = Ink, modifier = Modifier.padding(vertical = 8.dp),
             )
             Stats.shown("retest", "${ss.index}: ${item.kind} ${item.key}")
