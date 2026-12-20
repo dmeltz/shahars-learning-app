@@ -359,12 +359,19 @@ val RT_BANKS = listOf(
 
 // ---------- Part 2: Sort the words (places / verbs / adjectives / food) ----------
 
-/** The columns, like in the test (English, Hebrew, and how to tell). */
-enum class RtCat(val en: String, val he: String, val how: String) {
-    PLACE("places", "מקומות", "מקום = לאן אפשר ללכת. אפשר להגיד: I am at the ___"),
-    VERB("verbs", "פעלים", "פועל = משהו שעושים. אפשר להגיד: I can ___"),
-    ADJ("adjectives", "תארים", "תואר = מילה שמתארת איך משהו. אפשר להגיד: It is very ___"),
-    FOOD("food", "אוכל", "אוכל = משהו שאוכלים. אפשר להגיד: I eat ___"),
+/**
+ * The columns, like in the test: English name, Hebrew name (plural, and one of them), what it is,
+ * and an English sentence to try the word in. Hebrew and English are kept apart so that each shows
+ * in its own direction (mixed in one line, the "___" jumped to the wrong side: Shahar's reports).
+ */
+enum class RtCat(val en: String, val he: String, val one: String, val what: String, val frame: String) {
+    PLACE("places", "מקומות", "מקום", "מקום שאפשר ללכת אליו", "I am at the ___"),
+    VERB("verbs", "פעלים", "פועל", "משהו שעושים", "I can ___"),
+    ADJ("adjectives", "תארים", "תואר", "מילה שמתארת איך משהו", "It is very ___"),
+    FOOD("food", "אוכל", "אוכל", "משהו שאוכלים", "I eat ___"),
+    ;
+    /** The Hebrew part of the tip: what it is. */
+    val how: String get() = "$one = $what. בודקים במשפט:"
 }
 
 /** Words to sort: the test's kind of words, mostly from her list. */
