@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -717,9 +719,16 @@ fun RtSort(i: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
         if (chosen >= 0) {
             val ok = cats[chosen] == cat
             val miss = Store.miss(10)
-            RtResult(ok, 3, "$word = ${rtHe(word)}, וזה ${cat.he} (${cat.en})")
-            Text(cat.how, fontSize = 16.sp, color = Purple, modifier = Modifier.fillMaxWidth())
-            if (!ok) Text("ו${cats[chosen].he}: ${cats[chosen].how.substringAfter("= ")}", fontSize = 15.sp, color = Ink, modifier = Modifier.fillMaxWidth())
+            RtResult(ok, 3, "המילה $word היא ${cat.one} (${cat.en})")
+            // How to tell: the word in a sentence of its column (sounds right), and, after a mistake,
+            // in a sentence of the column she picked (sounds wrong). Hebrew and English on their own lines.
+            Text("$word = ${rtHe(word)}. זה ${cat.what}, ולכן זה ${cat.one}. בודקים במשפט:", fontSize = 16.sp, color = Purple, modifier = Modifier.fillMaxWidth())
+            EnglishLine(cat.frame.replace("___", word) + " ✓", 20, Color(0xFF1F8A57))
+            if (!ok) {
+                val bad = cats[chosen]
+                Text("${bad.one} (${bad.en}) זה ${bad.what}. במשפט של ${bad.one} זה לא נשמע נכון:", fontSize = 15.sp, color = Ink, modifier = Modifier.fillMaxWidth())
+                EnglishLine(bad.frame.replace("___", word) + " ✗", 20, Color(0xFFD64545))
+            }
             NextButton { onDone(ok, if (ok) 3 else -miss, true) }
         }
     }
@@ -968,7 +977,7 @@ fun RetestTips(onBack: () -> Unit) {
         )
         RtTip(
             "🗂️ מיון מילים",
-            RtCat.PLACE.how, RtCat.VERB.how, RtCat.ADJ.how, RtCat.FOOD.how,
+            *RtCat.entries.flatMap { listOf(it.how, it.frame) }.toTypedArray(),
             "בוחרים רק 8 מילים, את אלה שבטוחים בהן.",
         )
         RtTip(
@@ -993,7 +1002,11 @@ private fun RtTip(title: String, vararg lines: String) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Purple)
-        lines.forEach { Text(it, fontSize = 16.sp, color = Ink) }
+        // An English-only line (an example sentence with ___) reads left to right, with the blank at its end.
+        lines.forEach { line ->
+            val english = line.none { it in 'א'..'ת' }
+            Text(line, fontSize = 16.sp, color = Ink, style = LocalTextStyle.current.copy(textDirection = if (english) TextDirection.Ltr else TextDirection.Content))
+        }
     }
 }
 
