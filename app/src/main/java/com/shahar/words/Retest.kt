@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -38,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -46,9 +48,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import kotlinx.coroutines.delay
 import kotlin.random.Random
 
 /*
@@ -147,12 +152,14 @@ private fun bankFor(word: String): Pair<Int, Int>? =
  */
 private fun wordItems(n: Int): List<RtItem> {
     val all = WORDS.map { it.en }
-    val started = all.filter { rtLevel(rtWordKey(it)) in 1 until RT_WORD_KNOWN }
+    // A known word she keeps tapping for its Hebrew is not really known yet: it comes back.
+    val started = all.filter { rtLevel(rtWordKey(it)) in 1 until RT_WORD_KNOWN || rtLevel(rtWordKey(it)) >= RT_WORD_KNOWN && rtTaps(it) >= 2 }
     val fresh = all.filter { rtLevel(rtWordKey(it)) == 0 && !Store.levels.containsKey(rtWordKey(it)) }.shuffled()
     val again = all.filter { rtLevel(rtWordKey(it)) == 0 && Store.levels.containsKey(rtWordKey(it)) }
-    val known = all.filter { rtLevel(rtWordKey(it)) >= RT_WORD_KNOWN }
+    val known = all.filter { rtLevel(rtWordKey(it)) >= RT_WORD_KNOWN && it !in started }
     val working = (started + again + fresh.take(maxOf(0, 8 - started.size - again.size))).ifEmpty { known }
-    val picked = pickWeak(working, n) { rtScore(rtWordKey(it), RT_WORD_KNOWN) }.toMutableList()
+    // Words she tapped for their Hebrew count as weaker, so they come up more.
+    val picked = pickWeak(working, n) { rtScore(rtWordKey(it), RT_WORD_KNOWN) - minOf(rtTaps(it), 4) * 0.1 }.toMutableList()
     if (known.isNotEmpty() && Random.nextDouble() < 0.3 && picked.size > 1) picked[picked.size - 1] = known.random()
     return picked.map { w ->
         val l = rtLevel(rtWordKey(w))
@@ -192,6 +199,8 @@ private fun rtRecord(item: RtItem, ok: Boolean, pts: Int, levelUp: Boolean = tru
     // Words drop a whole step on a mistake (back to the easier exercise), the rest one level.
     val drop = if (item.part == RtPart.BANK) 2 else 1
     Store.levels[item.key] = if (!ok) maxOf(l - drop, 0) else if (levelUp) minOf(l + 1, 6) else l
+    // A word answered right: her taps on it count half as much from now on.
+    if (ok && item.word.isNotEmpty() && rtTaps(item.word) > 0) Store.levels["rt:tap:${item.word}"] = rtTaps(item.word) / 2
     if (!Office.earn(pts)) Store.points = maxOf(0, Store.points + pts)
     Store.save()
     Stats.answered(item.key, ok, pts)
@@ -270,6 +279,7 @@ fun RetestRound(onExit: () -> Unit, onHouse: () -> Unit, onAgain: () -> Unit, on
                 val buddy = remember { randomBuddy() }
                 CompositionLocalProvider(LocalBuddy provides buddy) {
                     RtQuestion(item) { ok, pts, up ->
+                        RtTap.open = ""
                         rtRecord(item, ok, pts, up)
                         if (ok) ss.correct++
                         ss.earned += maxOf(pts, 0)
@@ -309,7 +319,7 @@ fun RtQuestion(item: RtItem, onDone: (ok: Boolean, pts: Int, levelUp: Boolean) -
 private fun TestHeading(en: String, he: String) {
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Text(en, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.fillMaxWidth())
+            TapText(en, "instruction", "head:$en", 18, Ink, bold = true)
         }
         Text(he, fontSize = 15.sp, color = Purple, modifier = Modifier.fillMaxWidth())
     }
@@ -332,13 +342,18 @@ private fun NextButton(onClick: () -> Unit) {
 }
 
 @Composable
-private fun EnglishLine(text: String, size: Int = 22, color: Color = Ink, speak: Boolean = true) {
+private fun EnglishLine(text: String, size: Int = 22, color: Color = Ink, speak: Boolean = true, where: String = "sentence") {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Text(
-            (if (speak) "🔊 " else "") + text, fontSize = size.sp, fontWeight = FontWeight.Bold, color = color,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White)
-                .clickable(enabled = speak) { Speaker.speak(text.replace("___", "blank")) }.padding(12.dp),
-        )
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (speak) Text(
+                "🔊", fontSize = size.sp,
+                modifier = Modifier.clickable { Speaker.speak(text.replace("___", "blank").replace(Regex("\\(.*\\)"), "")) }.padding(end = 8.dp),
+            )
+            TapText(text, where, "line:$text", size, color, bold = true, modifier = Modifier.weight(1f))
+        }
     }
 }
 
@@ -392,9 +407,10 @@ private fun PassageCard(text: String, highlight: String?, chosen: String? = null
                     chosen == s -> Color(0xFFE9E1FF)
                     else -> Color.Transparent
                 }
-                Text(
-                    s, fontSize = 18.sp, color = Ink, fontWeight = if (hit) FontWeight.Bold else FontWeight.Normal,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(bg)
+                // Tap a word: its Hebrew (Daniel). Choosing a sentence (open questions): tap it, or a word in it.
+                TapText(
+                    s, "text", "text:$s", 18, Ink, bold = hit, onWord = onTap?.let { f -> { f(s) } },
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(bg)
                         .clickable(enabled = onTap != null) { onTap?.invoke(s) }.padding(horizontal = 4.dp, vertical = 2.dp),
                 )
             }
@@ -446,8 +462,8 @@ private fun RtTextChoice(t: RtText, q: RtQ, listen: Boolean, level: Int, onDone:
             )
             if (chosen < 0) ListenButton(clip) else PassageCard(clip, q.evidence)
         } else PassageCard(t.text, if (chosen >= 0) q.evidence else null)
-        EnglishLine(q.q, 21, Blue)
-        OptionGrid(options, answer, chosen, true) { chosen = it; Stats.picked(options[it]) }
+        EnglishLine(q.q, 21, Blue, where = "question")
+        RtOptions(options, answer, chosen) { chosen = it; Stats.picked(options[it]) }
         if (chosen >= 0) {
             val ok = chosen == answer
             val miss = Store.miss(10)
@@ -472,7 +488,7 @@ private fun RtTextFill(t: RtText, q: RtQ, onDone: (Boolean, Int, Boolean) -> Uni
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TestHeading("Complete the sentences.", "השלימי את המשפט. התשובה כתובה בטקסט: מחפשים אותה ומעתיקים")
         PassageCard(t.text, if (result != null) q.evidence else null)
-        EnglishLine(q.q, 21, Blue)
+        EnglishLine(q.q, 21, Blue, where = "question")
         RtField(text, result == null, { text = it }, check)
         val r = result
         if (r == null) BigButton("בדיקה ✓", Purple, enabled = text.isNotBlank()) { check() }
@@ -500,7 +516,7 @@ private fun RtTextOpen(t: RtText, q: RtQ, onDone: (Boolean, Int, Boolean) -> Uni
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TestHeading("Answer the questions.", "עני על השאלה באנגלית. קודם מוצאים בטקסט את המשפט עם התשובה")
-        EnglishLine(q.q, 21, Blue)
+        EnglishLine(q.q, 21, Blue, where = "question")
         if (found == null) {
             Prompt("שלב 1: לחצי על המשפט בטקסט שיש בו את התשובה 👇")
             PassageCard(t.text, null, chosen) { s -> chosen = s }
@@ -561,7 +577,7 @@ fun RtShort(word: String, onDone: (Boolean, Int, Boolean) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TestHeading("Complete the sentence.", "איזו מילה מתאימה למשפט?")
         EnglishLine(sentence, 24)
-        OptionGrid(options, options.indexOf(word), chosen, true) {
+        RtOptions(options, options.indexOf(word), chosen) {
             chosen = it
             Stats.picked(options[it])
             Speaker.speak(sentence.replace("___", word).replace(Regex("\\(.*\\)"), ""))
@@ -599,13 +615,16 @@ fun RtBankQ(bank: RtBank, si: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
                         on -> MarkBg
                         else -> Color.White
                     }
-                    Text(
-                        b, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = if (bg == Green || bg == Red) Color.White else Ink,
-                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(bg)
+                    Box(
+                        Modifier.clip(RoundedCornerShape(12.dp)).background(bg)
                             .border(if (on) 3.dp else 2.dp, Purple.copy(alpha = if (on) 1f else 0.4f), RoundedCornerShape(12.dp))
                             .clickable(enabled = result == null) { selected = b; Speaker.speak(b) }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+                    ) {
+                        // Tapping the word also shows its Hebrew (logged).
+                        TapText(b, "bank", "bank:$b", 19, if (bg == Green || bg == Red) Color.White else Ink, bold = true, fill = false,
+                            onWord = { if (result == null) selected = b })
+                    }
                 }
             }
         }
@@ -699,8 +718,8 @@ fun RtQw(i: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
     LaunchedEffect(Unit) { Speaker.speak(question) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TestHeading("Which answer fits the question?", "איזו תשובה מתאימה לשאלה? מילת השאלה אומרת מה מחפשים")
-        EnglishLine(question, 22, Blue)
-        OptionGrid(options, options.indexOf(right), chosen, true) { chosen = it; Stats.picked(options[it]) }
+        EnglishLine(question, 22, Blue, where = "question")
+        RtOptions(options, options.indexOf(right), chosen) { chosen = it; Stats.picked(options[it]) }
         if (chosen >= 0) {
             val ok = options[chosen] == right
             val miss = Store.miss(10)
@@ -916,4 +935,84 @@ private fun RtTip(title: String, vararg lines: String) {
         Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Purple)
         lines.forEach { Text(it, fontSize = 16.sp, color = Ink) }
     }
+}
+
+// ---------- Tap a word for its Hebrew ----------
+
+/** The word whose Hebrew bubble is open ("" = none). */
+object RtTap {
+    var open by mutableStateOf("")
+}
+
+/**
+ * English text where every word can be tapped (Daniel): a bubble shows it in Hebrew, it is read out,
+ * and the tap is logged (rtTapped) with where it was. [onWord] runs too (e.g. marks the option it is in).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TapText(
+    text: String, where: String, id: String, fontSize: Int = 20, color: Color = Ink, bold: Boolean = false,
+    onWord: (() -> Unit)? = null, fill: Boolean = true, modifier: Modifier = Modifier,
+) {
+    val lift = with(LocalDensity.current) { 52.dp.roundToPx() }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        FlowRow(if (fill) modifier.fillMaxWidth() else modifier, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            text.split(" ").filter { it.isNotEmpty() }.forEachIndexed { i, w ->
+                val wid = "$id#$i"
+                val open = RtTap.open == wid
+                val word = w.any { it.isLetter() }
+                Box {
+                    Text(
+                        w, fontSize = fontSize.sp, color = color, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (open) Color(0xFFFFF0A8) else Color.Transparent)
+                            .clickable(enabled = word) {
+                                onWord?.invoke()
+                                RtTap.open = wid
+                                Speaker.speak(rtClean(w))
+                                rtTapped(w, rtTranslate(w), where)
+                            },
+                    )
+                    if (open) {
+                        Popup(
+                            alignment = Alignment.TopCenter, offset = IntOffset(0, -lift),
+                            onDismissRequest = { if (RtTap.open == wid) RtTap.open = "" },
+                        ) {
+                            Text(
+                                rtTranslate(w) ?: "אין לי תרגום למילה הזאת",
+                                fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF5B3FD0))
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
+                        LaunchedEffect(wid) { delay(3000); if (RtTap.open == wid) RtTap.open = "" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** English answers, one per line: tap to mark (also by tapping a word, which shows its Hebrew), then check. */
+@Composable
+private fun RtOptions(options: List<String>, answer: Int, chosen: Int, onPick: (Int) -> Unit) {
+    var selected by remember(options) { mutableIntStateOf(-1) }
+    options.forEachIndexed { i, o ->
+        val marked = chosen < 0 && i == selected
+        val bg = when {
+            chosen < 0 -> if (marked) MarkBg else Color.White
+            i == answer -> Green
+            i == chosen -> Red
+            else -> Color.White
+        }
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(bg)
+                .border(if (marked) 4.dp else 2.dp, if (marked) Purple else Purple.copy(alpha = 0.3f), RoundedCornerShape(18.dp))
+                .clickable(enabled = chosen < 0) { selected = i }
+                .padding(vertical = 14.dp, horizontal = 14.dp),
+        ) {
+            TapText(o, "option", "opt$i:$o", 20, if (bg == Green || bg == Red) Color.White else Ink, bold = true,
+                onWord = { if (chosen < 0) selected = i })
+        }
+    }
+    if (chosen < 0) BigButton(if (selected < 0) "בוחרים תשובה ואז בודקים" else "בדיקה ✓", Green, enabled = selected >= 0) { onPick(selected) }
 }
