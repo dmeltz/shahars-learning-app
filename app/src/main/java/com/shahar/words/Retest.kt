@@ -67,6 +67,18 @@ import kotlin.random.Random
  * (3 words to choose from), and only then in test sentences with the whole word bank.
  */
 
+/**
+ * Reading-aloud speed of sentences and texts (Daniel): starts at half the normal speed and goes up a step
+ * for every 4 right listening answers (a wrong one takes one back), up to normal. Shahar only.
+ */
+const val RT_SPEED_KEY = "rt:speed"
+const val RT_SPEED_STEPS = 6
+fun rtSpeechRate(): Float {
+    if (Store.isTomer) return Speaker.NORMAL_RATE
+    val step = minOf(rtLevel(RT_SPEED_KEY) / 4, RT_SPEED_STEPS)
+    return Speaker.NORMAL_RATE * (0.5f + 0.5f * step / RT_SPEED_STEPS)
+}
+
 /** Until the retest (test day included) the boss gives only retest practice. */
 val retestBoss: Boolean get() = Store.retestSoon
 
@@ -199,6 +211,8 @@ private fun rtRecord(item: RtItem, ok: Boolean, pts: Int, levelUp: Boolean = tru
     // Words drop a whole step on a mistake (back to the easier exercise), the rest one level.
     val drop = if (item.part == RtPart.BANK) 2 else 1
     Store.levels[item.key] = if (!ok) maxOf(l - drop, 0) else if (levelUp) minOf(l + 1, 6) else l
+    // Reading-aloud speed follows how she does in listening.
+    if (item.kind == RtKind.LISTEN) Store.levels[RT_SPEED_KEY] = (rtLevel(RT_SPEED_KEY) + if (ok) 1 else -1).coerceIn(0, RT_SPEED_STEPS * 4)
     // A word answered right: her taps on it count half as much from now on.
     if (ok && item.word.isNotEmpty() && rtTaps(item.word) > 0) Store.levels["rt:tap:${item.word}"] = rtTaps(item.word) / 2
     if (!Office.earn(pts)) Store.points = maxOf(0, Store.points + pts)
@@ -248,7 +262,7 @@ fun RetestHeader(onTips: () -> Unit) {
     ) {
         Text("📘 ${Store.retestText()}", fontSize = 16.sp, color = Ink, fontWeight = FontWeight.Bold)
         Text("📋 הבוס בדק: הכי חלש עכשיו ${weak.emoji} ${weak.title}, אז יהיה ממנו יותר בסיבוב 💪", fontSize = 14.sp, color = Purple, fontWeight = FontWeight.Bold)
-        Text("מוכנה למבחן: ${rtReadyPercent()}%", fontSize = 13.sp, color = Ink)
+        Text("מוכנה למבחן: ${rtReadyPercent()}%   ·   🔊 מהירות הקראה: ${(rtSpeechRate() / Speaker.NORMAL_RATE * 100).toInt()}%", fontSize = 13.sp, color = Ink)
         Text(
             "💡 איך פותרים כל חלק במבחן", fontSize = 15.sp, color = Blue, fontWeight = FontWeight.Bold,
             modifier = Modifier.clickable(onClick = onTips).padding(vertical = 4.dp),
