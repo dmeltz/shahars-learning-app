@@ -331,7 +331,7 @@ fun GoodsRegisterDialog(onClose: () -> Unit) {
                     Text("🧾 ${shop?.title ?: ""}", fontSize = 14.sp, color = Purple, fontWeight = FontWeight.Bold)
                     Text(if (paid) "Thank you! See you again! 😊" else "How much do we pay?", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
                 }
-                Text("⭐ ${Store.points}", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Orange)
+                Text("💰 ${Store.points} ₪", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Orange)
             }
             if (!paid) Column(
                 Modifier.fillMaxWidth().heightIn(max = 170.dp).clip(RoundedCornerShape(14.dp)).background(Color.White).padding(8.dp)
@@ -372,11 +372,11 @@ fun GoodsRegisterDialog(onClose: () -> Unit) {
                 LeaveLink("↩️ לצאת ולשלם אחר כך", onClose)
             } else {
                 if (broke) {
-                    Text("אין מספיק נקודות 😕 ${Store.g("החזירי", "החזר")} משהו או ${Store.g("עבדי", "עבוד")} עוד קצת", fontSize = 18.sp, color = Orange, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                    Text("אין מספיק שקלים 😕 ${Store.g("החזירי", "החזר")} משהו או ${Store.g("עבדי", "עבוד")} עוד קצת", fontSize = 18.sp, color = Orange, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 } else {
                     Text("💸 −$paidTotal ₪", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Green, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                     Text(if (Shops.shop == "homes") "ברוכים הבאים לבית החדש! 🏠🎉" else "החפצים החדשים מחכים לך בבית 🏠", fontSize = 18.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                    Text("נשאר לך ⭐ ${Store.points}", fontSize = 16.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                    Text("נשאר לך ${Store.points} ₪", fontSize = 16.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
                 }
                 Spacer(Modifier.weight(1f))
                 BigButton(if (broke) "סגירה" else "תודה! 👋", Purple, onClick = onClose)

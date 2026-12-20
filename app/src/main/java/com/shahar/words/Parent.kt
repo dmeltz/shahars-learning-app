@@ -104,7 +104,7 @@ fun AddPointsSection() {
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val kidName = if (kid == TOMER) "תומר" else "שחר"
-    Text("הוספת נקודות ⭐", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
+    Text("הוספת שקלים 💰", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
     // A locked kid's device only shows that kid.
     val kids = Store.deviceLock?.let { listOf(it) } ?: listOf(SHAHAR, TOMER)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -122,7 +122,7 @@ fun AddPointsSection() {
             }
         }
     }
-    Text("ל$kidName יש עכשיו ${Store.pointsOf(kid)} נקודות.", fontSize = 16.sp, color = Ink)
+    Text("ל$kidName יש עכשיו ${Store.pointsOf(kid)} ₪.", fontSize = 16.sp, color = Ink)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(10, 50, 100, 500).forEach { n ->
             Button(
@@ -157,8 +157,8 @@ fun AddPointsSection() {
         val n = confirm
         AlertDialog(
             onDismissRequest = { confirm = 0 },
-            title = { Text("להוסיף $n נקודות ל$kidName?", fontWeight = FontWeight.Bold) },
-            text = { Text("הנקודות יופיעו גם במכשירים האחרים של $kidName (אם הסנכרון מופעל).", fontSize = 15.sp) },
+            title = { Text("להוסיף $n ₪ ל$kidName?", fontWeight = FontWeight.Bold) },
+            text = { Text("השקלים יופיעו גם במכשירים האחרים של $kidName (אם הסנכרון מופעל).", fontSize = 15.sp) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = 0
@@ -168,7 +168,7 @@ fun AddPointsSection() {
                     Sync.addPoints(p, n) { s ->
                         busy = false
                         amount = ""
-                        status = "$n נקודות ל${if (p == TOMER) "תומר" else "שחר"}: $s"
+                        status = "$n ₪ ל${if (p == TOMER) "תומר" else "שחר"}: $s"
                     }
                 }) { Text("כן, להוסיף") }
             },

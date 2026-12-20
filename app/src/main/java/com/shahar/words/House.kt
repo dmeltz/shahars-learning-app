@@ -335,7 +335,7 @@ fun ShopScreen(onBack: () -> Unit, onHouse: () -> Unit) {
                     if (Store.buyBuddy(b)) {
                         Toast.makeText(ctx, "${b.he} עכשיו גר/ה איתך בבית! 🎉", Toast.LENGTH_SHORT).show()
                     } else {
-                        Toast.makeText(ctx, Store.g("עוד קצת נקודות ותוכלי לקנות 💪", "עוד קצת נקודות ותוכל לקנות 💪"), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, Store.g("עוד קצת שקלים ותוכלי לקנות 💪", "עוד קצת שקלים ותוכל לקנות 💪"), Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -396,7 +396,7 @@ fun ShopCard(
         Text(he, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink)
         if (en.isNotEmpty()) Text(en, fontSize = 14.sp, color = Purple)
         if (have > 0) Text("יש לך $have · אפשר לקנות עוד", fontSize = 13.sp, color = Green, fontWeight = FontWeight.Bold)
-        val label = if (owned) "✓ שלך" else "⭐ $price"
+        val label = if (owned) "✓ שלך" else "$price ₪"
         Text(
             label, fontSize = 17.sp, fontWeight = FontWeight.Bold,
             color = if (owned) Green else if (canBuy) Color.White else Ink,
@@ -418,7 +418,7 @@ fun ConfirmBuyDialog(name: String, price: Int, onDismiss: () -> Unit, onYes: () 
         title = { Text("לקנות $name? 🛍️", fontWeight = FontWeight.Bold) },
         text = {
             Text(
-                "זה עולה ⭐ $price.\nיישארו לך ⭐ ${Store.points - price}.",
+                "זה עולה $price ₪.\nיישארו לך ${Store.points - price} ₪.",
                 fontSize = 17.sp, color = Ink,
             )
         },
