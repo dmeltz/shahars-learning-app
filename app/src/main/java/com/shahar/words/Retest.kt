@@ -891,9 +891,9 @@ fun RtCatMeaning(cat: RtCat, onDone: (Boolean, Int, Boolean) -> Unit) {
 /** Which answer fits the question? (the question word tells what kind of answer). */
 @Composable
 fun RtQw(i: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
-    val (question, kind) = RT_QW[i]
-    val right = remember { kind.answers.random() }
-    val options = remember { (RtAns.entries.filter { it != kind }.shuffled().take(2).map { it.answers.random() } + right).shuffled() }
+    val (question, kind, right) = RT_QW[i]
+    // Not "when" against "what time": "At eight o'clock." answers "When is the party?" too.
+    val options = remember { (RtAns.entries.filter { it != kind && setOf(it, kind) != setOf(RtAns.WHEN, RtAns.TIME) }.shuffled().take(2).map { it.answers.random() } + right).shuffled() }
     var chosen by remember { mutableIntStateOf(-1) }
     val qWord = RT_QWORDS.filter { question.startsWith(it.first + " ") }.maxByOrNull { it.first.length }
     LaunchedEffect(Unit) { Speaker.speak(question) }

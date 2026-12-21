@@ -455,24 +455,29 @@ enum class RtAns(val answers: List<String>) {
     MANY(listOf("Three.", "Twenty students.", "A lot.", "Two dogs.")),
 }
 
-/** A question and the kind of answer it wants. */
-val RT_QW: List<Pair<String, RtAns>> = listOf(
-    "When is the party?" to RtAns.WHEN,
-    "Where do the students meet?" to RtAns.WHERE,
-    "Who is the letter for?" to RtAns.WHO,
-    "Why do the students bring water?" to RtAns.WHY,
-    "What time does the trip start?" to RtAns.TIME,
-    "How many boats are there?" to RtAns.MANY,
-    "When can friends visit?" to RtAns.WHEN,
-    "Where does Emma live?" to RtAns.WHERE,
-    "Who sang a song?" to RtAns.WHO,
-    "Why is Lily happy?" to RtAns.WHY,
-    "What time does the bus leave?" to RtAns.TIME,
-    "How many students are in the class?" to RtAns.MANY,
-    "Where do visitors put their shoes?" to RtAns.WHERE,
-    "When is Sports Day?" to RtAns.WHEN,
-    "Who can come to the concert?" to RtAns.WHO,
-    "Why do they stay inside?" to RtAns.WHY,
+/**
+ * A question, the kind of answer it wants, and its own answer that makes sense for it (a random
+ * answer of the right kind could be silly: "Where does Emma live? In the classroom." Shahar 21.12).
+ */
+data class RtQwQ(val question: String, val kind: RtAns, val answer: String)
+
+val RT_QW: List<RtQwQ> = listOf(
+    RtQwQ("When is the party?", RtAns.WHEN, "On Friday."),
+    RtQwQ("Where do the students meet?", RtAns.WHERE, "At the school gate."),
+    RtQwQ("Who is the letter for?", RtAns.WHO, "My grandma."),
+    RtQwQ("Why do the students bring water?", RtAns.WHY, "Because it is hot."),
+    RtQwQ("What time does the trip start?", RtAns.TIME, "At eight o'clock."),
+    RtQwQ("How many boats are there?", RtAns.MANY, "Three."),
+    RtQwQ("When can friends visit?", RtAns.WHEN, "Every Sunday."),
+    RtQwQ("Where does Emma live?", RtAns.WHERE, "In a small village."),
+    RtQwQ("Who sang a song?", RtAns.WHO, "The children."),
+    RtQwQ("Why is Lily happy?", RtAns.WHY, "Because it is her birthday."),
+    RtQwQ("What time does the bus leave?", RtAns.TIME, "At half past nine."),
+    RtQwQ("How many students are in the class?", RtAns.MANY, "Twenty students."),
+    RtQwQ("Where do visitors put their shoes?", RtAns.WHERE, "At the door."),
+    RtQwQ("When is Sports Day?", RtAns.WHEN, "On Thursday."),
+    RtQwQ("Who can come to the concert?", RtAns.WHO, "All the students."),
+    RtQwQ("Why do they stay inside?", RtAns.WHY, "Because it is raining."),
 )
 
 // ---------- Part 4: Writing (There is / There are + adjective) ----------
