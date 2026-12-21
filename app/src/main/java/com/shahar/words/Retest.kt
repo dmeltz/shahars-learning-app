@@ -703,11 +703,21 @@ fun RtMeaning(word: String, onDone: (Boolean, Int, Boolean) -> Unit) {
 }
 
 /** Step 2: the word in a short sentence, 3 words to choose from. */
+private val RT_MONTHS = setOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+private val RT_DAYS = setOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+private val RT_NUMBERS = ("one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen " +
+    "twenty thirty forty fifty sixty seventy eighty ninety hundred").split(" ").toSet() + "a hundred"
+
+/** Two words of the same kind (two months, two days, two numbers): both may fit the same sentence. */
+fun rtSameKind(a: String, b: String): Boolean =
+    (a in RT_MONTHS && b in RT_MONTHS) || (a in RT_DAYS && b in RT_DAYS) || (a in RT_NUMBERS && b in RT_NUMBERS)
+
 @Composable
 fun RtShort(word: String, onDone: (Boolean, Int, Boolean) -> Unit) {
     val sentence = RT_SHORT[word] ?: "___"
     val options = remember {
-        val others = WORDS.map { it.en }.filter { it != word && RT_SHORT[it] != null && it.lowercase() != word.lowercase() }.shuffled().take(2)
+        // Not another word of the same kind: in "My birthday is in ___." every month fits (Shahar's reports 21.12).
+        val others = WORDS.map { it.en }.filter { it != word && RT_SHORT[it] != null && it.lowercase() != word.lowercase() && !rtSameKind(it, word) }.shuffled().take(2)
         (others + word).shuffled()
     }
     var chosen by remember { mutableIntStateOf(-1) }
@@ -799,7 +809,7 @@ fun RtSort(i: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
             // How to tell: the word in a sentence of its column (sounds right), and, after a mistake,
             // in a sentence of the column she picked (sounds wrong). Hebrew and English on their own lines.
             Text("$word = ${rtHe(word)}. זה ${cat.what}, ולכן זה ${cat.one}. בודקים במשפט:", fontSize = 16.sp, color = Purple, modifier = Modifier.fillMaxWidth())
-            EnglishLine(cat.frame.replace("___", word) + " ✓", 20, Color(0xFF1F8A57))
+            EnglishLine(rtCatExample(cat, word) + " ✓", 20, Color(0xFF1F8A57))
             if (!ok) {
                 val bad = cats[chosen]
                 Text("${bad.one} (${bad.en}) זה ${bad.what}. במשפט של ${bad.one} זה לא נשמע נכון:", fontSize = 15.sp, color = Ink, modifier = Modifier.fillMaxWidth())
@@ -871,7 +881,7 @@ fun RtCatMeaning(cat: RtCat, onDone: (Boolean, Int, Boolean) -> Unit) {
             Text("${cat.en} = ${cat.he}", fontSize = 20.sp, color = Purple, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             Text("למשל:", fontSize = 17.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             examples.forEach { w ->
-                EnglishLine(cat.frame.replace("___", w), 19, Blue, where = "sentence")
+                EnglishLine(rtCatExample(cat, w), 19, Blue, where = "sentence")
             }
             NextButton { onDone(ok, if (ok) 3 else -miss, true) }
         }
@@ -1080,6 +1090,8 @@ fun RetestTips(onBack: () -> Unit) {
         RtTip(
             "🗂️ מיון מילים",
             *RtCat.entries.flatMap { listOf(it.how, it.frame) }.toTypedArray(),
+            "תואר לא חייב לבוא עם המילה very. למשל:",
+            "The cake is sweet. We live in a big house.",
             "בוחרים רק 8 מילים, את אלה שבטוחים בהן.",
         )
         RtTip(

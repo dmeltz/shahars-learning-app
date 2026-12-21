@@ -367,12 +367,27 @@ val RT_BANKS = listOf(
 enum class RtCat(val en: String, val he: String, val one: String, val what: String, val frame: String) {
     PLACE("places", "מקומות", "מקום", "מקום שאפשר ללכת אליו", "I am at the ___"),
     VERB("verbs", "פעלים", "פועל", "משהו שעושים", "I can ___"),
-    ADJ("adjectives", "תארים", "תואר", "מילה שמתארת איך משהו", "It is very ___"),
+    ADJ("adjectives", "תארים", "תואר", "מילה שמתארת איך משהו", "It is ___"),
     FOOD("food", "אוכל", "אוכל", "משהו שאוכלים", "I eat ___"),
     ;
     /** The Hebrew part of the tip: what it is. */
     val how: String get() = "$one = $what. בודקים במשפט:"
 }
+
+/**
+ * The adjectives in real, different sentences (not always "It is very ___", Daniel 21.12: an
+ * adjective does not need "very", and one pattern teaches the wrong thing).
+ */
+val RT_ADJ_EX: Map<String, String> = mapOf(
+    "pretty" to "She has a pretty dress.", "special" to "Today is a special day.", "sweet" to "The cake is sweet.",
+    "ready" to "I am ready for school.", "big" to "We live in a big house.", "small" to "The cat is small.",
+    "cold" to "The water is cold.", "hot" to "It is hot today.", "happy" to "I am happy.",
+    "funny" to "This is a funny movie.", "beautiful" to "What a beautiful flower!", "tall" to "My dad is tall.",
+)
+
+/** The word in a sentence of [cat]: a real sentence for an adjective of that column, else the column's pattern. */
+fun rtCatExample(cat: RtCat, word: String): String =
+    (if (cat == RtCat.ADJ) RT_ADJ_EX[word] else null) ?: cat.frame.replace("___", word)
 
 /** Words to sort: the test's kind of words, mostly from her list. */
 val RT_SORT: List<Pair<String, RtCat>> = listOf(
