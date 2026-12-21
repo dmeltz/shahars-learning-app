@@ -202,8 +202,11 @@ private fun bankFor(word: String): Pair<Int, Int>? =
  * Words: a few at a time (Daniel: step by step). The words she has started come first; new ones
  * join only while fewer than 8 are in progress; a known word comes back now and then.
  */
-/** How many of the 87 words she works on at once. */
-const val RT_WORKING_SET = 15
+/** How many of the 87 words she works on at once (Daniel 21.12: more new words, 15 -> 25). */
+const val RT_WORKING_SET = 25
+
+/** New (never seen) words in every round, while there are any left. */
+const val RT_NEW_PER_ROUND = 2
 
 private fun wordItems(n: Int): List<RtItem> {
     val all = WORDS.map { it.en }
@@ -215,7 +218,10 @@ private fun wordItems(n: Int): List<RtItem> {
     val working = (started + again + fresh.take(maxOf(0, RT_WORKING_SET - started.size - again.size))).ifEmpty { known }
     // Words she tapped for their Hebrew count as weaker, so they come up more.
     val picked = pickWeak(working, n) { rtScore(rtWordKey(it), RT_WORD_KNOWN) - minOf(rtTaps(it), 4) * 0.1 }.toMutableList()
-    if (known.isNotEmpty() && Random.nextDouble() < 0.3 && picked.size > 1) picked[picked.size - 1] = known.random()
+    // Every round brings at least 2 words she has never seen, while there are any (Daniel 21.12).
+    val newOnes = fresh.filter { it !in picked }.take(maxOf(0, RT_NEW_PER_ROUND - picked.count { it in fresh }))
+    newOnes.forEachIndexed { k, w -> if (picked.size > k) picked[picked.size - 1 - k] = w }
+    if (known.isNotEmpty() && Random.nextDouble() < 0.3 && picked.size > RT_NEW_PER_ROUND + 1) picked[0] = known.random()
     return picked.map { w ->
         val l = rtLevel(rtWordKey(w))
         val bank = if (l >= 4) bankFor(w) else null
@@ -233,7 +239,7 @@ fun buildRtRound(): List<RtItem> {
     fun n(p: RtPart, base: Int) = base + if (p == weak) 1 else 0
     val out = mutableListOf<RtItem>()
     out += textItems(RT_LISTEN, RtKind.LISTEN, n(RtPart.LISTEN, 2), ::rtListenKey)
-    out += wordItems(n(RtPart.BANK, 6))
+    out += wordItems(n(RtPart.BANK, 8))
     // Column names first: until she knows what places/verbs/adjectives/food mean, each round teaches one or two.
     val cats = RtCat.entries.filter { rtLevel(rtCatKey(it)) < 2 }
     val catQs = pickWeak(cats, minOf(cats.size, 2)) { rtScore(rtCatKey(it)) }
