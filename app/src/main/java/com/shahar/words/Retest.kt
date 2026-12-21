@@ -322,8 +322,36 @@ fun RetestHeader(onTips: () -> Unit) {
 fun RetestRound(onExit: () -> Unit, onHouse: () -> Unit, onAgain: () -> Unit, onTips: () -> Unit) {
     val round = remember { RtSession.current() }
     val ss = RtSession
+    // Leaving in the middle of a round asks first (Daniel): she tended to leave right after a mistake.
+    var asking by remember { mutableStateOf(false) }
+    val midRound = ss.index in 1 until round.size
+    BackHandler(enabled = midRound) { asking = true }
+    if (asking) {
+        val left = round.size - ss.index
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { asking = false; Stats.exitAsked(true, left) },
+            title = { Text("רגע, לצאת באמצע? 🙂", fontWeight = FontWeight.Bold, fontSize = 22.sp) },
+            text = {
+                Text(
+                    (if (left == 1) "נשארה רק עוד שאלה אחת בסבב!" else "נשארו עוד $left שאלות בסבב.") +
+                        "\nטעויות זה חלק מהלמידה, ואפשר להמשיך 💪\nאם תצאי, בפעם הבאה ממשיכים מאותה שאלה.",
+                    fontSize = 18.sp,
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(onClick = { asking = false; Stats.exitAsked(true, left) }) {
+                    Text("להמשיך לתרגל 💪", fontSize = 18.sp)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { asking = false; Stats.exitAsked(false, left); onExit() }) {
+                    Text("לצאת", fontSize = 16.sp)
+                }
+            },
+        )
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-        TopBar("📘 מבחן חוזר באנגלית", onExit)
+        TopBar("📘 מבחן חוזר באנגלית") { if (midRound) asking = true else onExit() }
         if (ss.index < round.size) {
             if (ss.index == 0) { RetestHeader(onTips); Spacer(Modifier.height(8.dp)) }
             LinearProgressIndicator(
