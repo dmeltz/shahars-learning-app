@@ -84,7 +84,7 @@ fun rtSpeechRate(): Float {
 /** Until the retest (test day included) the boss gives only retest practice. */
 val retestBoss: Boolean get() = Store.retestSoon
 
-enum class RtKind { LISTEN, READ, MEANING, SHORT, BANK, SORT, PIC, QW_MEAN, QW, WRITE }
+enum class RtKind { LISTEN, READ, MEANING, SHORT, BANK, CAT_MEAN, SORT, PIC, QW_MEAN, QW, WRITE }
 
 /** One question of a round. LISTEN/READ: a = text, b = question. BANK: a = bank, b = sentence. Others: a = index. */
 data class RtItem(val kind: RtKind, val key: String, val a: Int = 0, val b: Int = 0, val word: String = "") {
@@ -92,7 +92,7 @@ data class RtItem(val kind: RtKind, val key: String, val a: Int = 0, val b: Int 
         RtKind.LISTEN -> RtPart.LISTEN
         RtKind.READ -> RtPart.READ
         RtKind.MEANING, RtKind.SHORT, RtKind.BANK -> RtPart.BANK
-        RtKind.SORT -> RtPart.SORT
+        RtKind.CAT_MEAN, RtKind.SORT -> RtPart.SORT
         RtKind.PIC -> RtPart.PIC
         RtKind.QW_MEAN, RtKind.QW -> RtPart.QWORD
         RtKind.WRITE -> RtPart.WRITE
@@ -108,6 +108,7 @@ fun rtWordKey(w: String) = "rt:w:$w"
 private fun rtListenKey(t: Int, q: Int) = "rt:ls:$t.$q"
 private fun rtReadKey(t: Int, q: Int) = "rt:rd:$t.$q"
 private fun rtSortKey(i: Int) = "rt:so:${RT_SORT[i].first}"
+private fun rtCatKey(c: RtCat) = "rt:cat:${c.en}"
 private fun rtPicKey(i: Int) = "rt:pc:$i"
 private fun rtQmKey(i: Int) = "rt:qm:$i"
 private fun rtQwKey(i: Int) = "rt:qw:$i"
@@ -122,7 +123,7 @@ fun rtPartScore(p: RtPart): Double {
         RtPart.LISTEN -> RT_LISTEN.flatMapIndexed { t, x -> x.qs.indices.map { rtScore(rtListenKey(t, it), 4) } }
         RtPart.READ -> RT_READ.flatMapIndexed { t, x -> x.qs.indices.map { rtScore(rtReadKey(t, it), 4) } }
         RtPart.BANK -> WORDS.map { rtScore(rtWordKey(it.en), RT_WORD_KNOWN) }
-        RtPart.SORT -> RT_SORT.indices.map { rtScore(rtSortKey(it)) }
+        RtPart.SORT -> RT_SORT.indices.map { rtScore(rtSortKey(it)) } + RtCat.entries.map { rtScore(rtCatKey(it)) }
         RtPart.PIC -> RT_PICS.indices.map { rtScore(rtPicKey(it), 1) }
         RtPart.QWORD -> RT_QWORDS.indices.map { rtScore(rtQmKey(it)) } + RT_QW.indices.map { rtScore(rtQwKey(it)) }
         RtPart.WRITE -> RT_WRITE.indices.map { rtScore(rtWrKey(it), 3) }
@@ -164,6 +165,9 @@ private fun bankFor(word: String): Pair<Int, Int>? =
  * Words: a few at a time (Daniel: step by step). The words she has started come first; new ones
  * join only while fewer than 8 are in progress; a known word comes back now and then.
  */
+/** How many of the 87 words she works on at once. */
+const val RT_WORKING_SET = 15
+
 private fun wordItems(n: Int): List<RtItem> {
     val all = WORDS.map { it.en }
     // A known word she keeps tapping for its Hebrew is not really known yet: it comes back.
@@ -171,7 +175,7 @@ private fun wordItems(n: Int): List<RtItem> {
     val fresh = all.filter { rtLevel(rtWordKey(it)) == 0 && !Store.levels.containsKey(rtWordKey(it)) }.shuffled()
     val again = all.filter { rtLevel(rtWordKey(it)) == 0 && Store.levels.containsKey(rtWordKey(it)) }
     val known = all.filter { rtLevel(rtWordKey(it)) >= RT_WORD_KNOWN && it !in started }
-    val working = (started + again + fresh.take(maxOf(0, 8 - started.size - again.size))).ifEmpty { known }
+    val working = (started + again + fresh.take(maxOf(0, RT_WORKING_SET - started.size - again.size))).ifEmpty { known }
     // Words she tapped for their Hebrew count as weaker, so they come up more.
     val picked = pickWeak(working, n) { rtScore(rtWordKey(it), RT_WORD_KNOWN) - minOf(rtTaps(it), 4) * 0.1 }.toMutableList()
     if (known.isNotEmpty() && Random.nextDouble() < 0.3 && picked.size > 1) picked[picked.size - 1] = known.random()
@@ -192,8 +196,12 @@ fun buildRtRound(): List<RtItem> {
     fun n(p: RtPart, base: Int) = base + if (p == weak) 1 else 0
     val out = mutableListOf<RtItem>()
     out += textItems(RT_LISTEN, RtKind.LISTEN, n(RtPart.LISTEN, 2), ::rtListenKey)
-    out += wordItems(n(RtPart.BANK, 4))
-    out += pickWeak(RT_SORT.indices.toList(), n(RtPart.SORT, 2)) { rtScore(rtSortKey(it)) }.map { RtItem(RtKind.SORT, rtSortKey(it), it) }
+    out += wordItems(n(RtPart.BANK, 6))
+    // Column names first: until she knows what places/verbs/adjectives/food mean, each round teaches one or two.
+    val cats = RtCat.entries.filter { rtLevel(rtCatKey(it)) < 2 }
+    val catQs = pickWeak(cats, minOf(cats.size, 2)) { rtScore(rtCatKey(it)) }
+    out += catQs.map { RtItem(RtKind.CAT_MEAN, rtCatKey(it), it.ordinal) }
+    out += pickWeak(RT_SORT.indices.toList(), maxOf(1, n(RtPart.SORT, 2) - catQs.size / 2)) { rtScore(rtSortKey(it)) }.map { RtItem(RtKind.SORT, rtSortKey(it), it) }
     if (rtPartScore(RtPart.PIC) < 1.0 || Random.nextDouble() < 0.3)
         out += pickWeak(RT_PICS.indices.toList(), 1) { rtScore(rtPicKey(it), 1) }.map { RtItem(RtKind.PIC, rtPicKey(it), it) }
     // Question words: first what they mean, then which answer fits a question.
@@ -320,6 +328,7 @@ fun RtQuestion(item: RtItem, onDone: (ok: Boolean, pts: Int, levelUp: Boolean) -
         RtKind.MEANING -> RtMeaning(item.word, onDone)
         RtKind.SHORT -> RtShort(item.word, onDone)
         RtKind.BANK -> RtBankQ(RT_BANKS[item.a], item.b, onDone)
+        RtKind.CAT_MEAN -> RtCatMeaning(RtCat.entries[item.a], onDone)
         RtKind.SORT -> RtSort(item.a, onDone)
         RtKind.PIC -> RtPic(item.a, onDone)
         RtKind.QW_MEAN -> RtQwMeaning(item.a, onDone)
@@ -771,6 +780,32 @@ fun RtQwMeaning(i: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
             val ok = options[chosen] == he
             val miss = Store.miss(10)
             RtResult(ok, 3, "$en = $he")
+            NextButton { onDone(ok, if (ok) 3 else -miss, true) }
+        }
+    }
+}
+
+/** A column name of the sort (places / verbs / adjectives / food): what does it mean? */
+@Composable
+fun RtCatMeaning(cat: RtCat, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val options = remember { RtCat.entries.shuffled().map { "${it.he}: ${it.what}" } }
+    val right = "${cat.he}: ${cat.what}"
+    val examples = remember { RT_SORT.filter { it.second == cat }.shuffled().take(3).map { it.first } }
+    var chosen by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(Unit) { Speaker.speak(cat.en) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Prompt("במבחן ממיינים מילים לעמודות. מה אומר שם העמודה?")
+        WordCard(cat.en, english = true)
+        OptionGrid(options, options.indexOf(right), chosen, false) { chosen = it; Stats.picked(options[it]) }
+        if (chosen >= 0) {
+            val ok = options[chosen] == right
+            val miss = Store.miss(10)
+            RtResult(ok, 3, "${cat.en} = ${cat.he}")
+            Text("${cat.en} = ${cat.he}", fontSize = 20.sp, color = Purple, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            Text("למשל:", fontSize = 17.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            examples.forEach { w ->
+                EnglishLine(cat.frame.replace("___", w), 19, Blue, where = "sentence")
+            }
             NextButton { onDone(ok, if (ok) 3 else -miss, true) }
         }
     }
