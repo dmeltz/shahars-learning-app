@@ -87,6 +87,23 @@ object Stats {
         }
     }
 
+    /** She tried to leave a round in the middle and was asked: stayed or left (and how many questions were left). */
+    fun exitAsked(stayed: Boolean, left: Int) {
+        if (!::app.isInitialized || Store.parentDevice) return
+        try {
+            roundFile().appendText(JSONObject()
+                .put("type", "exit")
+                .put("time", LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_TIME).take(8))
+                .put("area", area)
+                .put("question", desc)
+                .put("stayed", stayed)
+                .put("left", left)
+                .toString() + "\n")
+        } catch (e: Exception) {
+            // Never let data collection break practice.
+        }
+    }
+
     /** Shahar changed the reading-aloud speed with - / + (percent of normal after the change). */
     fun speedChosen(percent: Int, dir: String) {
         if (!::app.isInitialized || Store.parentDevice) return
