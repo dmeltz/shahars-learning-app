@@ -75,10 +75,47 @@ import kotlin.random.Random
  */
 const val RT_SPEED_KEY = "rt:speed"
 const val RT_SPEED_STEPS = 6
+/** The speed Shahar chose with the - / + buttons: step + 1 (0 = she never chose, the automatic speed is used). */
+const val RT_SPEED_OWN_KEY = "rt:speedOwn"
+/** Her buttons go a little above normal too. */
+const val RT_SPEED_MAX_STEP = 8
+fun rtSpeechStep(): Int {
+    val own = rtLevel(RT_SPEED_OWN_KEY)
+    return if (own > 0) minOf(own - 1, RT_SPEED_MAX_STEP) else minOf(rtLevel(RT_SPEED_KEY) / 4, RT_SPEED_STEPS)
+}
 fun rtSpeechRate(): Float {
     if (Store.isTomer) return Speaker.NORMAL_RATE
-    val step = minOf(rtLevel(RT_SPEED_KEY) / 4, RT_SPEED_STEPS)
-    return Speaker.NORMAL_RATE * (0.5f + 0.5f * step / RT_SPEED_STEPS)
+    return Speaker.NORMAL_RATE * (0.5f + 0.5f * rtSpeechStep() / RT_SPEED_STEPS)
+}
+/** Reading-aloud speed in percent of normal (for the screen and the stats). */
+fun rtSpeechPercent(): Int = (rtSpeechRate() / Speaker.NORMAL_RATE * 100).toInt()
+
+/** Redraws the speed buttons when she changes the speed. */
+object RtSpeed { var version by mutableIntStateOf(0) }
+
+/** Her own choice (Daniel): - slower, + faster. Logged, so we see the speed she picks and the speed she answers right at. */
+fun rtSetSpeed(delta: Int) {
+    val step = (rtSpeechStep() + delta).coerceIn(0, RT_SPEED_MAX_STEP)
+    Store.levels[RT_SPEED_OWN_KEY] = step + 1
+    Store.save()
+    RtSpeed.version++
+    Stats.speedChosen(rtSpeechPercent(), if (delta > 0) "faster" else "slower")
+}
+
+@Composable
+fun RtSpeedControl() {
+    @Suppress("UNUSED_VARIABLE") val v = RtSpeed.version
+    val step = rtSpeechStep()
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFF3ECFF)).padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text("🐢 −", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = if (step > 0) Purple else Color.LightGray,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = step > 0) { rtSetSpeed(-1) }.padding(horizontal = 12.dp, vertical = 6.dp))
+        Text("מהירות הקראה: ${rtSpeechPercent()}%", fontSize = 16.sp, color = Ink, fontWeight = FontWeight.Bold)
+        Text("+ 🐇", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = if (step < RT_SPEED_MAX_STEP) Purple else Color.LightGray,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = step < RT_SPEED_MAX_STEP) { rtSetSpeed(1) }.padding(horizontal = 12.dp, vertical = 6.dp))
+    }
 }
 
 /** Until the retest (test day included) the boss gives only retest practice. */
@@ -272,7 +309,8 @@ fun RetestHeader(onTips: () -> Unit) {
     ) {
         Text("📘 ${Store.retestText()}", fontSize = 16.sp, color = Ink, fontWeight = FontWeight.Bold)
         Text("📋 הבוס בדק: הכי חלש עכשיו ${weak.emoji} ${weak.title}, אז יהיה ממנו יותר בסיבוב 💪", fontSize = 14.sp, color = Purple, fontWeight = FontWeight.Bold)
-        Text("מוכנה למבחן: ${rtReadyPercent()}%   ·   🔊 מהירות הקראה: ${(rtSpeechRate() / Speaker.NORMAL_RATE * 100).toInt()}%", fontSize = 13.sp, color = Ink)
+        Text("מוכנה למבחן: ${rtReadyPercent()}%", fontSize = 13.sp, color = Ink)
+        RtSpeedControl()
         Text(
             "💡 איך פותרים כל חלק במבחן", fontSize = 15.sp, color = Blue, fontWeight = FontWeight.Bold,
             modifier = Modifier.clickable(onClick = onTips).padding(vertical = 4.dp),
@@ -454,6 +492,7 @@ private fun ReadLabel(t: RtText) {
         Text("🔊 להקריא", fontSize = 16.sp, color = Blue, fontWeight = FontWeight.Bold,
             modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { Speaker.speak(t.text) }.padding(6.dp))
     }
+    RtSpeedControl()
 }
 
 /** What is wrong with a typed answer that is not real English (gibberish, Hebrew), or "" if it is fine. */
@@ -514,7 +553,7 @@ private fun RtTextChoice(t: RtText, q: RtQ, listen: Boolean, level: Int, onDone:
                 if (clip == t.text) "🔊 ההודעה המלאה, כמו במבחן" else if (n == 1) "🔊 משפט אחד מההודעה" else "🔊 $n משפטים מההודעה",
                 fontSize = 15.sp, color = Purple, fontWeight = FontWeight.Bold,
             )
-            if (chosen < 0) ListenButton(clip) else PassageCard(clip, q.evidence)
+            if (chosen < 0) { ListenButton(clip); RtSpeedControl() } else PassageCard(clip, q.evidence)
         } else {
             ReadLabel(t)
             PassageCard(t.text, if (chosen >= 0) q.evidence else null)

@@ -87,6 +87,23 @@ object Stats {
         }
     }
 
+    /** Shahar changed the reading-aloud speed with - / + (percent of normal after the change). */
+    fun speedChosen(percent: Int, dir: String) {
+        if (!::app.isInitialized || Store.parentDevice) return
+        try {
+            roundFile().appendText(JSONObject()
+                .put("type", "speed")
+                .put("time", LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_TIME).take(8))
+                .put("area", area)
+                .put("question", desc)
+                .put("speed", percent)
+                .put("dir", dir)
+                .toString() + "\n")
+        } catch (e: Exception) {
+            // Never let data collection break practice.
+        }
+    }
+
     /** An option the kid tapped (or the word they typed). */
     fun picked(answer: String) {
         if (firstPickAt == 0L) firstPickAt = System.currentTimeMillis()
@@ -112,6 +129,11 @@ object Stats {
                 .put("seconds", if (shownAt > 0) toAnswer / 1000.0 else JSONObject.NULL)
                 .put("picked", JSONArray(picks))
                 .put("tapped", JSONArray(taps))
+                .apply {
+                    // Listening / reading: the speed it was read at, and whether it was her own choice.
+                    if (key.startsWith("rt:ls:") || key.startsWith("rt:rd:"))
+                        put("speed", rtSpeechPercent()).put("speedOwn", rtLevel(RT_SPEED_OWN_KEY) > 0)
+                }
                 .toString() + "\n")
         } catch (e: Exception) {
             // Never let data collection break practice.
