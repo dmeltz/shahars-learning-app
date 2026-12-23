@@ -121,7 +121,7 @@ fun RtSpeedControl() {
 /** Until the retest (test day included) the boss gives only retest practice. */
 val retestBoss: Boolean get() = Store.retestSoon
 
-enum class RtKind { LISTEN, READ, MEANING, SHORT, BANK, CAT_MEAN, SORT, PIC, QW_MEAN, QW, WRITE }
+enum class RtKind { LISTEN, READ, MEANING, SHORT, BANK, CAT_MEAN, SORT, VERB_ADJ, PIC, QW_MEAN, QW, WRITE }
 
 /** One question of a round. LISTEN/READ: a = text, b = question. BANK: a = bank, b = sentence. Others: a = index. */
 data class RtItem(val kind: RtKind, val key: String, val a: Int = 0, val b: Int = 0, val word: String = "") {
@@ -129,7 +129,7 @@ data class RtItem(val kind: RtKind, val key: String, val a: Int = 0, val b: Int 
         RtKind.LISTEN -> RtPart.LISTEN
         RtKind.READ -> RtPart.READ
         RtKind.MEANING, RtKind.SHORT, RtKind.BANK -> RtPart.BANK
-        RtKind.CAT_MEAN, RtKind.SORT -> RtPart.SORT
+        RtKind.CAT_MEAN, RtKind.SORT, RtKind.VERB_ADJ -> RtPart.SORT
         RtKind.PIC -> RtPart.PIC
         RtKind.QW_MEAN, RtKind.QW -> RtPart.QWORD
         RtKind.WRITE -> RtPart.WRITE
@@ -188,7 +188,18 @@ private fun <T> pickWeak(pool: List<T>, n: Int, score: (T) -> Double): List<T> {
 }
 
 /** A text (the one she knows least) and its n weakest questions, in the text's order. */
-private fun textItems(texts: List<RtText>, kind: RtKind, n: Int, keyOf: (Int, Int) -> String): List<RtItem> {
+private fun isWho(q: RtQ) = q.q.startsWith("Who ")
+
+private fun textItems(texts: List<RtText>, kind: RtKind, n: Int, keyOf: (Int, Int) -> String, whoFirst: Boolean = false): List<RtItem> {
+    // Listening: "Who" questions are her weakest (7/14 by 23.12), so most rounds take one she does not know yet.
+    val weakWho = if (!whoFirst) emptyList() else texts.indices.flatMap { t ->
+        texts[t].qs.indices.filter { isWho(texts[t].qs[it]) && rtScore(keyOf(t, it)) < 1.0 }.map { t to it }
+    }
+    if (weakWho.isNotEmpty() && n > 0 && Random.nextDouble() < 0.75) {
+        val (t, wq) = weakWho.random()
+        val rest = pickWeak(texts[t].qs.indices.filter { it != wq }, n - 1) { rtScore(keyOf(t, it)) }
+        return (rest + wq).sorted().map { RtItem(kind, keyOf(t, it), t, it) }
+    }
     val t = texts.indices.minBy { t -> texts[t].qs.indices.map { rtScore(keyOf(t, it)) }.average() + Random.nextDouble() * 0.3 }
     val qs = pickWeak(texts[t].qs.indices.toList(), n) { rtScore(keyOf(t, it)) }.sorted()
     return qs.map { RtItem(kind, keyOf(t, it), t, it) }
@@ -238,13 +249,19 @@ fun buildRtRound(): List<RtItem> {
     val weak = rtWeakestPart()
     fun n(p: RtPart, base: Int) = base + if (p == weak) 1 else 0
     val out = mutableListOf<RtItem>()
-    out += textItems(RT_LISTEN, RtKind.LISTEN, n(RtPart.LISTEN, 2), ::rtListenKey)
+    out += textItems(RT_LISTEN, RtKind.LISTEN, n(RtPart.LISTEN, 2), ::rtListenKey, whoFirst = true)
     out += wordItems(n(RtPart.BANK, 8))
     // Column names first: until she knows what places/verbs/adjectives/food mean, each round teaches one or two.
     val cats = RtCat.entries.filter { rtLevel(rtCatKey(it)) < 2 }
     val catQs = pickWeak(cats, minOf(cats.size, 2)) { rtScore(rtCatKey(it)) }
     out += catQs.map { RtItem(RtKind.CAT_MEAN, rtCatKey(it), it.ordinal) }
-    out += pickWeak(RT_SORT.indices.toList(), maxOf(1, n(RtPart.SORT, 2) - catQs.size / 2)) { rtScore(rtSortKey(it)) }.map { RtItem(RtKind.SORT, rtSortKey(it), it) }
+    out += pickWeak(RT_SORT.indices.toList(), maxOf(1, n(RtPart.SORT, 2) - catQs.size / 2)) { rtSortWeak(it) }.map { RtItem(RtKind.SORT, rtSortKey(it), it) }
+    // Verbs or adjectives? (Daniel 23.12: she mixes them up.) Two short ones a round until she knows them all.
+    val va = RT_SORT.indices.filter { RT_SORT[it].second == RtCat.VERB || RT_SORT[it].second == RtCat.ADJ }
+    if (va.any { rtScore(rtSortKey(it)) < 1.0 }) {
+        val taken = out.filter { it.kind == RtKind.SORT }.map { it.a }.toSet()
+        out += pickWeak(va.filter { it !in taken }, 2) { rtSortWeak(it) }.map { RtItem(RtKind.VERB_ADJ, rtSortKey(it), it) }
+    }
     if (rtPartScore(RtPart.PIC) < 1.0 || Random.nextDouble() < 0.3)
         out += pickWeak(RT_PICS.indices.toList(), 1) { rtScore(rtPicKey(it), 1) }.map { RtItem(RtKind.PIC, rtPicKey(it), it) }
     // Question words: first what they mean, then which answer fits a question.
@@ -259,8 +276,16 @@ fun buildRtRound(): List<RtItem> {
 }
 
 /** One answer: the item's level and the points (to the salary at work). */
+/** Mistakes on a sort word (kept), so words she got wrong come back more often. */
+private fun rtSortMissKey(i: Int) = "rt:som:${RT_SORT[i].first}"
+private fun rtSortWeak(i: Int) = rtScore(rtSortKey(i)) - minOf(rtLevel(rtSortMissKey(i)), 4) * 0.15
+
 private fun rtRecord(item: RtItem, ok: Boolean, pts: Int, levelUp: Boolean = true) {
     val l = rtLevel(item.key)
+    if (item.kind == RtKind.SORT || item.kind == RtKind.VERB_ADJ) {
+        val mk = rtSortMissKey(item.a)
+        Store.levels[mk] = if (ok) maxOf(rtLevel(mk) - 1, 0) else rtLevel(mk) + 2
+    }
     // Words drop a whole step on a mistake (back to the easier exercise), the rest one level.
     val drop = if (item.part == RtPart.BANK) 2 else 1
     Store.levels[item.key] = if (!ok) maxOf(l - drop, 0) else if (levelUp) minOf(l + 1, 6) else l
@@ -402,6 +427,7 @@ fun RtQuestion(item: RtItem, onDone: (ok: Boolean, pts: Int, levelUp: Boolean) -
         RtKind.BANK -> RtBankQ(RT_BANKS[item.a], item.b, onDone)
         RtKind.CAT_MEAN -> RtCatMeaning(RtCat.entries[item.a], onDone)
         RtKind.SORT -> RtSort(item.a, onDone)
+        RtKind.VERB_ADJ -> RtVerbAdj(item.a, onDone)
         RtKind.PIC -> RtPic(item.a, onDone)
         RtKind.QW_MEAN -> RtQwMeaning(item.a, onDone)
         RtKind.QW -> RtQw(item.a, onDone)
@@ -598,6 +624,16 @@ private fun RtTextChoice(t: RtText, q: RtQ, listen: Boolean, level: Int, onDone:
             val ok = chosen == answer
             val miss = Store.miss(10)
             RtResult(ok, 3, "התשובה מסומנת בצהוב בטקסט 👆")
+            if (listen && !ok) {
+                // After a mistake: hear again only the sentence with the answer.
+                val answerLine = remember { sentencesOf(clip).firstOrNull { it.contains(q.evidence, ignoreCase = true) } ?: q.evidence }
+                LaunchedEffect(Unit) { delay(500); Speaker.speak(answerLine) }
+                Text(
+                    "🔊 לשמוע שוב את המשפט עם התשובה", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Blue)
+                        .clickable { Speaker.speak(answerLine) }.padding(vertical = 12.dp),
+                )
+            }
             NextButton { onDone(ok, if (ok) 3 else -miss, true) }
         }
     }
@@ -819,6 +855,40 @@ fun RtSort(i: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
             if (!ok) {
                 val bad = cats[chosen]
                 Text("${bad.one} (${bad.en}) זה ${bad.what}. במשפט של ${bad.one} זה לא נשמע נכון:", fontSize = 15.sp, color = Ink, modifier = Modifier.fillMaxWidth())
+                EnglishLine(bad.frame.replace("___", word) + " ✗", 20, Color(0xFFD64545))
+            }
+            NextButton { onDone(ok, if (ok) 3 else -miss, true) }
+        }
+    }
+}
+
+/** Verb or adjective? Only the two columns, with a simple hint. */
+@Composable
+fun RtVerbAdj(i: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
+    val (word, cat) = RT_SORT[i]
+    val cats = listOf(RtCat.VERB, RtCat.ADJ)
+    var chosen by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(Unit) { Speaker.speak(word) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TestHeading("Verb or adjective?", "פועל או תואר?")
+        WordCard(word, english = true)
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFFFF6DA)).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text("🏃 אפשר לעשות את זה? ⬅ verbs", fontSize = 18.sp, color = Ink, fontWeight = FontWeight.Bold)
+            Text("🎨 זה מתאר איך משהו? ⬅ adjectives", fontSize = 18.sp, color = Ink, fontWeight = FontWeight.Bold)
+        }
+        RtOptions(cats.map { it.en }, cats.indexOf(cat), chosen) { chosen = it; Stats.picked(cats[it].en) }
+        if (chosen >= 0) {
+            val ok = cats[chosen] == cat
+            val miss = Store.miss(10)
+            RtResult(ok, 3, "המילה $word היא ${cat.one} (${cat.en})")
+            Text("$word = ${rtHe(word)}. ${if (cat == RtCat.VERB) "אפשר לעשות את זה" else "זה מתאר איך משהו"}, ולכן זה ${cat.one}:", fontSize = 16.sp, color = Purple, modifier = Modifier.fillMaxWidth())
+            EnglishLine(rtCatExample(cat, word) + " ✓", 20, Color(0xFF1F8A57))
+            if (!ok) {
+                val bad = cats[chosen]
+                Text("במשפט של ${bad.one} זה לא נשמע נכון:", fontSize = 15.sp, color = Ink, modifier = Modifier.fillMaxWidth())
                 EnglishLine(bad.frame.replace("___", word) + " ✗", 20, Color(0xFFD64545))
             }
             NextButton { onDone(ok, if (ok) 3 else -miss, true) }
