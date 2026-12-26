@@ -160,6 +160,12 @@ val RT_DICT: Map<String, String> = mapOf(
 /** Names in the texts. */
 val RT_NAMES = setOf("ben", "dan", "dana", "emma", "lily", "marco", "max", "maya", "noa", "priya", "shira", "tom", "rex", "kira", "alex", "yoni", "lia", "gal", "omer", "ella", "kenji", "sara", "mia", "ron", "lucky")
 
+/** Basic words she knows: no translation bubble for them (Daniel 26.12: she tapped "the" 132 times). */
+val RT_BASIC = setOf(
+    "a", "an", "the", "is", "are", "am", "i", "you", "he", "she", "it", "we", "they", "me", "my", "your", "his", "our",
+    "in", "on", "at", "to", "of", "and", "or", "but", "with", "this", "that", "yes", "no", "not",
+)
+
 /** The word as she tapped it, cleaned for looking up. */
 fun rtClean(raw: String): String = raw.lowercase().replace('’', '\'').trim { !it.isLetter() && it != '\'' }.trim('\'')
 

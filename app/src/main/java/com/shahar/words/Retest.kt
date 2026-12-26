@@ -436,7 +436,7 @@ fun RetestRound(onExit: () -> Unit, onHouse: () -> Unit, onAgain: () -> Unit, on
                 val buddy = remember { randomBuddy() }
                 CompositionLocalProvider(LocalBuddy provides buddy) {
                     RtQuestion(item) { ok, pts, up ->
-                        RtTap.open = ""
+                        RtTap.nextQuestion()
                         rtRecord(item, ok, pts, up)
                         if (ok) ss.correct++
                         ss.earned += maxOf(pts, 0)
@@ -802,7 +802,8 @@ fun RtShort(word: String, onDone: (Boolean, Int, Boolean) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TestHeading("Complete the sentence.", "איזו מילה מתאימה למשפט?")
         EnglishLine(sentence, 24)
-        RtOptions(options, options.indexOf(word), chosen) {
+        // The answers are the words being tested: tapping one reads it out but does not translate it.
+        RtOptions(options, options.indexOf(word), chosen, translate = false) {
             chosen = it
             Stats.picked(options[it])
             Speaker.speak(sentence.replace("___", word).replace(Regex("\\(.*\\)"), ""))
@@ -846,8 +847,8 @@ fun RtBankQ(bank: RtBank, si: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
                             .clickable(enabled = result == null) { selected = b; Speaker.speak(b) }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        // Tapping the word also shows its Hebrew (logged).
-                        TapText(b, "bank", "bank:$b", 19, if (bg == Green || bg == Red) Color.White else Ink, bold = true, fill = false,
+                        // The bank words are what is tested: no Hebrew bubble until she has answered (Daniel 26.12).
+                        TapText(b, "bank", "bank:$b", 19, if (bg == Green || bg == Red) Color.White else Ink, bold = true, fill = false, translate = result != null,
                             onWord = { if (result == null) selected = b })
                     }
                 }
@@ -1241,6 +1242,11 @@ private fun RtTip(title: String, vararg lines: String) {
 /** The word whose Hebrew bubble is open ("" = none). */
 object RtTap {
     var open by mutableStateOf("")
+    /** What the open bubble says. */
+    var msg by mutableStateOf("")
+    /** Words already translated in this question: each word once per question (Daniel 26.12). */
+    val used = mutableSetOf<String>()
+    fun nextQuestion() { open = ""; used.clear() }
 }
 
 /**
@@ -1251,7 +1257,7 @@ object RtTap {
 @Composable
 fun TapText(
     text: String, where: String, id: String, fontSize: Int = 20, color: Color = Ink, bold: Boolean = false,
-    onWord: (() -> Unit)? = null, fill: Boolean = true, modifier: Modifier = Modifier,
+    onWord: (() -> Unit)? = null, fill: Boolean = true, modifier: Modifier = Modifier, translate: Boolean = true,
 ) {
     val lift = with(LocalDensity.current) { 52.dp.roundToPx() }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -1266,9 +1272,22 @@ fun TapText(
                         modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (open) Color(0xFFFFF0A8) else Color.Transparent)
                             .clickable(enabled = word) {
                                 onWord?.invoke()
-                                RtTap.open = wid
                                 Speaker.speak(rtClean(w))
-                                rtTapped(w, rtTranslate(w), where)
+                                // Less needless translating (Daniel 26.12): not the answers of word questions,
+                                // not basic words, and each word only once in a question.
+                                if (!translate) return@clickable
+                                val c = rtClean(w)
+                                RtTap.msg = when {
+                                    c in RT_BASIC -> "מילה בסיסית, את כבר יודעת אותה 💪"
+                                    c in RtTap.used -> "כבר תרגמת אותה בשאלה הזאת 🙂"
+                                    else -> rtTranslate(w) ?: "אין לי תרגום למילה הזאת"
+                                }
+                                RtTap.open = wid
+                                when {
+                                    c in RT_BASIC -> Stats.tapped(c, "", "$where-basic")
+                                    c in RtTap.used -> Stats.tapped(c, "", "$where-again")
+                                    else -> { RtTap.used += c; rtTapped(w, rtTranslate(w), where) }
+                                }
                             },
                     )
                     if (open) {
@@ -1277,7 +1296,7 @@ fun TapText(
                             onDismissRequest = { if (RtTap.open == wid) RtTap.open = "" },
                         ) {
                             Text(
-                                rtTranslate(w) ?: "אין לי תרגום למילה הזאת",
+                                RtTap.msg,
                                 fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White,
                                 modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF5B3FD0))
                                     .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -1293,7 +1312,7 @@ fun TapText(
 
 /** English answers, one per line: tap to mark (also by tapping a word, which shows its Hebrew), then check. */
 @Composable
-private fun RtOptions(options: List<String>, answer: Int, chosen: Int, enabled: Boolean = true, onPick: (Int) -> Unit) {
+private fun RtOptions(options: List<String>, answer: Int, chosen: Int, enabled: Boolean = true, translate: Boolean = true, onPick: (Int) -> Unit) {
     var selected by remember(options) { mutableIntStateOf(-1) }
     options.forEachIndexed { i, o ->
         val marked = chosen < 0 && i == selected
@@ -1310,7 +1329,7 @@ private fun RtOptions(options: List<String>, answer: Int, chosen: Int, enabled: 
                 .padding(vertical = 14.dp, horizontal = 14.dp),
         ) {
             TapText(o, "option", "opt$i:$o", 20, if (bg == Green || bg == Red) Color.White else Ink, bold = true,
-                onWord = { if (chosen < 0) selected = i })
+                onWord = { if (chosen < 0) selected = i }, translate = translate || chosen >= 0)
         }
     }
     if (chosen < 0) BigButton(
