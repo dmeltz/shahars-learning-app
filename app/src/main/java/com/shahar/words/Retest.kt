@@ -195,14 +195,46 @@ private fun textItems(texts: List<RtText>, kind: RtKind, n: Int, keyOf: (Int, In
     val weakWho = if (!whoFirst) emptyList() else texts.indices.flatMap { t ->
         texts[t].qs.indices.filter { isWho(texts[t].qs[it]) && rtScore(keyOf(t, it)) < 1.0 }.map { t to it }
     }
-    if (weakWho.isNotEmpty() && n > 0 && Random.nextDouble() < 0.75) {
-        val (t, wq) = weakWho.random()
+    val allowed = rtTextChoices(texts, kind, keyOf)
+    val who = weakWho.filter { it.first in allowed }
+    if (who.isNotEmpty() && n > 0 && Random.nextDouble() < 0.75) {
+        val (t, wq) = who.random()
+        rtTextShown(kind, t)
         val rest = pickWeak(texts[t].qs.indices.filter { it != wq }, n - 1) { rtScore(keyOf(t, it)) }
         return (rest + wq).sorted().map { RtItem(kind, keyOf(t, it), t, it) }
     }
-    val t = texts.indices.minBy { t -> texts[t].qs.indices.map { rtScore(keyOf(t, it)) }.average() + Random.nextDouble() * 0.3 }
+    val t = allowed.minBy { t -> texts[t].qs.indices.map { rtScore(keyOf(t, it)) }.average() + Random.nextDouble() * 0.3 }
+    rtTextShown(kind, t)
     val qs = pickWeak(texts[t].qs.indices.toList(), n) { rtScore(keyOf(t, it)) }.sorted()
     return qs.map { RtItem(kind, keyOf(t, it), t, it) }
+}
+
+/*
+ * Texts take turns (Daniel 26.12: she knew the first five texts by heart, in Hebrew too).
+ * The text she has seen least comes next; a text rests for 3 rounds after it came; a text
+ * she has learned (every question at level 4) comes back only now and then.
+ */
+private const val RT_ROUND_KEY = "rt:round"
+/** The first five texts of each kind came in many rounds before counting started. */
+private const val RT_OLD_TEXTS = 5
+private fun rtTextTag(kind: RtKind) = if (kind == RtKind.LISTEN) "ls" else "rd"
+private fun rtTextSeenKey(kind: RtKind, t: Int) = "rt:${rtTextTag(kind)}seen:$t"
+private fun rtTextLastKey(kind: RtKind, t: Int) = "rt:${rtTextTag(kind)}last:$t"
+fun rtTextSeen(kind: RtKind, t: Int): Int = Store.levels[rtTextSeenKey(kind, t)] ?: if (t < RT_OLD_TEXTS) 8 else 0
+
+private fun rtTextChoices(texts: List<RtText>, kind: RtKind, keyOf: (Int, Int) -> String): List<Int> {
+    val round = rtLevel(RT_ROUND_KEY)
+    val rested = texts.indices.filter { val last = rtLevel(rtTextLastKey(kind, it)); last == 0 || round - last > 3 }
+        .ifEmpty { texts.indices.toList() }
+    val learning = rested.filter { t -> texts[t].qs.indices.any { rtLevel(keyOf(t, it)) < 4 } }
+    val pool = if (learning.isEmpty() || Random.nextDouble() < 0.15) rested else learning
+    val least = pool.minOf { rtTextSeen(kind, it) }
+    return pool.filter { rtTextSeen(kind, it) == least }
+}
+
+private fun rtTextShown(kind: RtKind, t: Int) {
+    Store.levels[rtTextSeenKey(kind, t)] = rtTextSeen(kind, t) + 1
+    Store.levels[rtTextLastKey(kind, t)] = rtLevel(RT_ROUND_KEY)
 }
 
 /** The bank sentence for a word (a random one if there are a few). */
@@ -248,6 +280,7 @@ private fun wordItems(n: Int): List<RtItem> {
 fun buildRtRound(): List<RtItem> {
     val weak = rtWeakestPart()
     fun n(p: RtPart, base: Int) = base + if (p == weak) 1 else 0
+    Store.levels[RT_ROUND_KEY] = rtLevel(RT_ROUND_KEY) + 1
     val out = mutableListOf<RtItem>()
     out += textItems(RT_LISTEN, RtKind.LISTEN, n(RtPart.LISTEN, 2), ::rtListenKey, whoFirst = true)
     out += wordItems(n(RtPart.BANK, 8))
@@ -282,6 +315,9 @@ private fun rtSortWeak(i: Int) = rtScore(rtSortKey(i)) - minOf(rtLevel(rtSortMis
 
 private fun rtRecord(item: RtItem, ok: Boolean, pts: Int, levelUp: Boolean = true) {
     val l = rtLevel(item.key)
+    // For the stats: a question she never answered before, and a text she sees for the first time (real reading, not memory).
+    val firstQ = !Store.levels.containsKey(item.key)
+    val newText = if (item.kind == RtKind.LISTEN || item.kind == RtKind.READ) rtTextSeen(item.kind, item.a) <= 1 else null
     if (item.kind == RtKind.SORT || item.kind == RtKind.VERB_ADJ) {
         val mk = rtSortMissKey(item.a)
         Store.levels[mk] = if (ok) maxOf(rtLevel(mk) - 1, 0) else rtLevel(mk) + 2
@@ -295,7 +331,7 @@ private fun rtRecord(item: RtItem, ok: Boolean, pts: Int, levelUp: Boolean = tru
     if (ok && item.word.isNotEmpty() && rtTaps(item.word) > 0) Store.levels["rt:tap:${item.word}"] = rtTaps(item.word) / 2
     if (!Office.earn(pts)) Store.points = maxOf(0, Store.points + pts)
     Store.save()
-    Stats.answered(item.key, ok, pts)
+    Stats.answered(item.key, ok, pts, firstQ, newText)
 }
 
 /** The round in progress: goes on where she was (after turning the phone or leaving), new one each day or after it ends. */
