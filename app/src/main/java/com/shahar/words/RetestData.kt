@@ -121,6 +121,47 @@ val RT_LISTEN = listOf(
             mc("What should they do if it is cold?", "wear a coat", "Wear a coat.", "Stay at home.", "Bring water."),
         ),
     ),
+    // ---- New announcements (26.12), appended: keys are by index. ----
+    RtText(
+        "Library Day",
+        "Hello students! Library Day is on Sunday. It starts at ten o'clock. We meet in the school library. " +
+            "Please bring one old book for the book sale. If you are late, go straight to the dining room. Library Day is for the fourth and fifth grade students.",
+        listOf(
+            mc("When is Library Day?", "on Sunday", "📅 Sunday", "📅 Tuesday", "📅 Friday"),
+            mc("What time does it start?", "ten o'clock", "🕙 10:00", "🕗 8:00", "🕓 4:00"),
+            mc("Where do the students meet?", "in the school library", "📚 the library", "⚽ the football field", "🚌 at the bus"),
+            mc("What should the students bring?", "one old book", "📕 an old book", "🍎 an apple", "🎸 a guitar"),
+            mc("What happens if you are late?", "go straight to the dining room", "Go to the dining room.", "Go home.", "Wait at the gate."),
+            mc("Who is Library Day for?", "for the fourth and fifth grade", "The fourth and fifth grade students.", "All the parents.", "Only the teachers."),
+        ),
+    ),
+    RtText(
+        "Beach clean-up",
+        "Good morning everyone! On Saturday we will clean the beach. We meet next to the big tree at seven o'clock in the morning. " +
+            "Please bring a hat and gloves. If the weather is bad, we will meet next Saturday. Everyone in the village can help, children and adults!",
+        listOf(
+            mc("When do they clean the beach?", "On Saturday", "📅 Saturday", "📅 Monday", "📅 Wednesday"),
+            mc("What time do they meet?", "seven o'clock", "🕖 7:00", "🕚 11:00", "🕔 5:00"),
+            mc("Where do they meet?", "next to the big tree", "🌳 next to the big tree", "🛒 at the market", "🏫 at school"),
+            mc("What should they bring?", "a hat and gloves", "🧢🧤 a hat and gloves", "🍕 pizza", "📒 a book"),
+            mc("What happens if the weather is bad?", "we will meet next Saturday", "They will meet next Saturday.", "They will go to the zoo.", "They stay inside."),
+            mc("Who can help?", "Everyone in the village", "Everyone in the village.", "Only the children.", "Only the teachers."),
+        ),
+    ),
+    RtText(
+        "Art class",
+        "Hi class! Tomorrow we have art class in the garden. Please come at eleven o'clock. " +
+            "Bring old clothes and a pencil, because we will paint flowers. If it is very windy, we will paint in the classroom. " +
+            "All the students in our class can show their pictures to the parents on Friday.",
+        listOf(
+            mc("When is art class?", "Tomorrow we have art class", "📅 tomorrow", "📅 next week", "📅 today"),
+            mc("What time should they come?", "eleven o'clock", "🕚 11:00", "🕑 2:00", "🕘 9:00"),
+            mc("Where is art class?", "in the garden", "🌷 in the garden", "🏊 at the pool", "🛒 at the market"),
+            mc("What should they bring?", "old clothes and a pencil", "👕✏️ old clothes and a pencil", "🧢 a hat", "💧 water"),
+            mc("Why should they bring old clothes?", "because we will paint flowers", "Because they will paint flowers.", "Because it is cold.", "Because they will swim."),
+            mc("Who can show their pictures to the parents?", "All the students in our class", "All the students in the class.", "Only the teacher.", "Only the girls."),
+        ),
+    ),
 )
 
 // ---------- Part 3: Reading ----------
@@ -208,6 +249,169 @@ val RT_READ = listOf(
             fill("The party starts at ___ o'clock.", "five o'clock", "five", "5"),
             fill("Maya's favorite food is ___.", "Pizza is my favorite food", "pizza"),
             ask("What will the friends do at the party?", "We will play outside and eat pizza", "They will play outside and eat pizza.", "play", "pizza"),
+        ),
+    ),
+    // ---- New texts (Daniel 26.12: she knew the first five by heart). Append only: keys are by index. ----
+    RtText(
+        "A letter from Yoni",
+        "Hi Dana,\nHow are you? We moved to a new flat last month. It is in a big building in the city. My room is small, but it is very pretty.\n" +
+            "There is a new sofa in the living room and a big bathroom with a blue toilet.\n" +
+            "My new school is far from the flat, so I go by bus. My teacher is very nice. She teaches English and music.\n" +
+            "Come and visit soon!\nBye,\nYoni",
+        listOf(
+            tf("Yoni moved to a new flat.", true, "We moved to a new flat"),
+            tf("Yoni's room is very big.", false, "My room is small"),
+            tf("Yoni walks to his new school.", false, "so I go by bus"),
+            mc("What is in the living room?", "There is a new sofa", "a new sofa", "a piano", "a guitar", "a dog"),
+            fill("Yoni moved to the new flat last ___.", "last month", "month"),
+            fill("Yoni's teacher teaches English and ___.", "She teaches English and music", "music"),
+            ask("Where is the new flat?", "It is in a big building in the city", "In a big building in the city.", "building", "city"),
+            ask("How does Yoni go to school?", "so I go by bus", "By bus.", "bus"),
+        ),
+    ),
+    RtText(
+        "Our class trip",
+        "Our Class Trip\nOn the first of April our class went on a trip to a village near the sea. We left school at seven o'clock in the morning.\n" +
+            "In the village there is a big market. The people there sell fruit, bread and sweet candy. We bought apples and bananas.\n" +
+            "After lunch we played football on the beach. Tom kicked the ball very far! At four o'clock we went back to school. Everyone was tired but happy.",
+        listOf(
+            tf("The class went on a trip in April.", true, "On the first of April"),
+            tf("The class left school at nine o'clock.", false, "We left school at seven o'clock"),
+            mc("What do people sell at the market?", "sell fruit, bread and sweet candy", "fruit, bread and candy", "shoes and hats", "books and cards", "pizza and pasta"),
+            mc("What did the children do after lunch?", "we played football on the beach", "They played football.", "They went to a museum.", "They sang songs.", "They slept."),
+            fill("Tom kicked the ball very ___.", "Tom kicked the ball very far", "far"),
+            fill("The village is near the ___.", "a village near the sea", "sea"),
+            ask("What did the children buy?", "We bought apples and bananas", "Apples and bananas.", "apple", "banana"),
+            ask("When did they go back to school?", "At four o'clock we went back to school", "At four o'clock.", "four", "4"),
+        ),
+    ),
+    RtText(
+        "Hobbies around the world",
+        "What is your hobby?\nMy name is Kenji and I live in Japan. My hobby is music. I play the piano every day after school. " +
+            "On Saturday I study with a piano teacher. My goal is to play in a big concert.\nKenji, Japan\n" +
+            "I am Sara and I live in Israel. My hobby is sport. I like football and swimming. In the summer I swim in the sea every morning. " +
+            "In the winter I play football with other girls from my class.\nSara, Israel",
+        listOf(
+            mc("Where does Kenji live?", "I live in Japan", "in Japan", "in Israel", "in Italy", "in India"),
+            mc("What is Sara's hobby?", "My hobby is sport", "sport", "music", "books", "cooking"),
+            mc("When does Kenji play the piano?", "every day after school", "every day after school", "only on Saturday", "in the morning", "never"),
+            tf("Kenji's goal is to play in a big concert.", true, "My goal is to play in a big concert"),
+            tf("Sara swims in the sea in the winter.", false, "In the summer I swim in the sea"),
+            ask("Who does Sara play football with?", "with other girls from my class", "With other girls from her class.", "girl"),
+            ask("What does Kenji do on Saturday?", "On Saturday I study with a piano teacher", "He studies with a piano teacher.", "piano", "teacher", "stud"),
+            ask("Where does Sara swim?", "I swim in the sea", "In the sea.", "sea"),
+        ),
+    ),
+    RtText(
+        "A letter from Grandpa",
+        "Dear Lia,\nThank you for your card and for the pretty flowers. I put them on the table in the dining room.\n" +
+            "Today is a cold day, so I am inside. I am reading a book about trains. Then I will make soup for dinner.\n" +
+            "Next month you are fourteen! What present do you want? A guitar or a new bike?\nI hope to see you soon.\nLove,\nGrandpa",
+        listOf(
+            tf("Lia sent Grandpa a card.", true, "Thank you for your card"),
+            tf("Today is a hot day.", false, "Today is a cold day"),
+            tf("Grandpa is outside today.", false, "so I am inside"),
+            mc("Where are the flowers?", "on the table in the dining room", "in the dining room", "in the bathroom", "in the garden", "on the sofa"),
+            mc("What is Grandpa's book about?", "a book about trains", "trains", "flowers", "football", "food"),
+            fill("Next month Lia will be ___ years old.", "Next month you are fourteen", "fourteen", "14"),
+            fill("Grandpa will make ___ for dinner.", "Then I will make soup for dinner", "soup"),
+            ask("What presents does Grandpa ask about?", "A guitar or a new bike?", "A guitar or a new bike.", "guitar", "bike"),
+        ),
+    ),
+    RtText(
+        "The school library",
+        "Welcome to the School Library!\nThe library is on the second floor, next to the music room. It is open every day from eight o'clock to three o'clock. " +
+            "On Friday it closes at twelve o'clock.\nStudents can take two books for two weeks. Please do not eat or drink in the library. " +
+            "You can read, study or do your homework there.\nEvery month there is a special story day for the first grade.",
+        listOf(
+            mc("Where is the library?", "next to the music room", "next to the music room", "next to the gym", "in the garden", "near the gate"),
+            mc("When does the library close on Friday?", "On Friday it closes at twelve o'clock", "at twelve o'clock", "at three o'clock", "at eight o'clock", "at five o'clock"),
+            tf("Students can eat in the library.", false, "Please do not eat or drink in the library"),
+            tf("Students can take two books.", true, "Students can take two books"),
+            fill("Students can take books for two ___.", "for two weeks", "weeks", "week"),
+            fill("You can read, study or do your ___ there.", "do your homework there", "homework"),
+            ask("Who is the special story day for?", "a special story day for the first grade", "For the first grade.", "first"),
+            ask("When is the library open?", "from eight o'clock to three o'clock", "Every day from eight o'clock to three o'clock.", "eight", "8"),
+        ),
+    ),
+    RtText(
+        "A message from Omer",
+        "Hi Gal,\nI am sorry I didn't come to school today. I was sick and I stayed at home.\n" +
+            "Can you tell me about the English test? Is it on Monday or on Tuesday? What subject is the science homework about?\n" +
+            "Tomorrow I am ready to come back. Let's play football at the end of the day, like every Thursday.\nSee you soon,\nOmer",
+        listOf(
+            tf("Omer was at school today.", false, "I didn't come to school today"),
+            tf("Omer was sick.", true, "I was sick"),
+            mc("Where was Omer today?", "I stayed at home", "at home", "at school", "at the park", "at his grandma's house"),
+            mc("What does Omer want to know?", "Can you tell me about the English test?", "about the English test", "about the party", "about the trip", "about the market"),
+            fill("Omer wants to play ___ tomorrow.", "Let's play football", "football"),
+            fill("They play football every ___.", "like every Thursday", "Thursday"),
+            ask("Why did Omer stay at home?", "I was sick and I stayed at home", "Because he was sick.", "sick"),
+            ask("When do they play football?", "at the end of the day", "At the end of the day.", "end"),
+        ),
+    ),
+    RtText(
+        "The City Zoo",
+        "The City Zoo\nThe City Zoo is a great place for a family trip. There are more than a hundred animals!\n" +
+            "The elephants are very big and they like water. The monkeys are funny. They jump and throw bananas. In the bird house there are birds of many colors.\n" +
+            "The zoo is open from nine o'clock in the morning. Children under six do not pay. Please do not give food to the animals.",
+        listOf(
+            tf("There are more than a hundred animals in the zoo.", true, "There are more than a hundred animals"),
+            tf("The elephants are small.", false, "The elephants are very big"),
+            mc("What do the monkeys throw?", "They jump and throw bananas", "bananas", "balls", "flowers", "water"),
+            mc("When does the zoo open?", "open from nine o'clock in the morning", "at nine o'clock", "at seven o'clock", "at noon", "in the evening"),
+            fill("The elephants like ___.", "they like water", "water"),
+            fill("The monkeys are ___.", "The monkeys are funny", "funny"),
+            ask("Who does not pay?", "Children under six do not pay", "Children under six.", "children", "six"),
+            ask("What can't you give to the animals?", "do not give food to the animals", "Food.", "food"),
+        ),
+    ),
+    RtText(
+        "A letter from Emma",
+        "Hi Ella,\nI have a new hobby! I take photos of birds and flowers. My dad gave me a camera for my birthday.\n" +
+            "Every Saturday we go to the park near our village. I wait for the birds very quietly. Last week I saw a big white bird next to the water.\n" +
+            "My sister thinks it is boring, but I love it. What is your hobby?\nWrite soon,\nEmma",
+        listOf(
+            tf("Emma's new hobby is taking photos.", true, "I take photos of birds and flowers"),
+            tf("Emma's mom gave her a camera.", false, "My dad gave me a camera"),
+            tf("Emma's sister loves the hobby too.", false, "My sister thinks it is boring"),
+            mc("When does Emma go to the park?", "Every Saturday", "every Saturday", "every day", "every Monday", "in the evening"),
+            mc("What did Emma see last week?", "I saw a big white bird", "a big white bird", "a small dog", "a red flower", "a black cat"),
+            fill("Emma got a camera for her ___.", "a camera for my birthday", "birthday"),
+            fill("The park is near Emma's ___.", "the park near our village", "village"),
+            ask("How does Emma wait for the birds?", "I wait for the birds very quietly", "Very quietly.", "quiet"),
+        ),
+    ),
+    RtText(
+        "School news",
+        "School News: October\nThis month the fifth grade students will plant a garden behind the school. Every class will get a small part of the garden.\n" +
+            "On the twentieth of October there is a book sale in the dining room. Students can sell old books and buy other books. The money is for the school trip.\n" +
+            "In September the students of our school won a prize in a music contest. Well done!",
+        listOf(
+            mc("Who will plant the garden?", "the fifth grade students will plant a garden", "the fifth grade students", "the teachers", "the parents", "the first grade"),
+            mc("Where is the book sale?", "a book sale in the dining room", "in the dining room", "in the library", "in the garden", "in the classroom"),
+            tf("The garden is in front of the school.", false, "a garden behind the school"),
+            tf("The money from the sale is for the school trip.", true, "The money is for the school trip"),
+            fill("Every class will get a small part of the ___.", "Every class will get a small part of the garden", "garden"),
+            fill("Students can sell old ___.", "Students can sell old books", "books", "book"),
+            ask("When did the students win a prize?", "In September the students", "In September.", "september"),
+            ask("What did the students win?", "won a prize in a music contest", "A prize in a music contest.", "prize"),
+        ),
+    ),
+    RtText(
+        "My best friend",
+        "My name is Mia. I am ten years old and I live in Israel. My best friend is Ron. He lives in the same building, in the flat next to my flat.\n" +
+            "We go to the same class. Our favorite subject is English. After school we do our homework together and then we play outside.\n" +
+            "Ron has a dog. Its name is Lucky. Lucky is seventeen months old and he likes to run in the garden.",
+        listOf(
+            tf("Mia and Ron live in the same building.", true, "He lives in the same building"),
+            tf("Ron is in another class.", false, "We go to the same class"),
+            tf("Mia is eleven years old.", false, "I am ten years old"),
+            mc("What is their favorite subject?", "Our favorite subject is English", "English", "math", "science", "music"),
+            mc("What do they do after school?", "we do our homework together", "homework, then they play outside", "they go to the market", "they watch TV", "they go to the beach"),
+            fill("Ron's dog is ___ months old.", "Lucky is seventeen months old", "seventeen", "17"),
+            fill("Lucky likes to run in the ___.", "he likes to run in the garden", "garden"),
+            ask("Where does Mia live?", "I live in Israel", "In Israel.", "israel"),
         ),
     ),
 )

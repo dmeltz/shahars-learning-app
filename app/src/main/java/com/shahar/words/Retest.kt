@@ -195,14 +195,46 @@ private fun textItems(texts: List<RtText>, kind: RtKind, n: Int, keyOf: (Int, In
     val weakWho = if (!whoFirst) emptyList() else texts.indices.flatMap { t ->
         texts[t].qs.indices.filter { isWho(texts[t].qs[it]) && rtScore(keyOf(t, it)) < 1.0 }.map { t to it }
     }
-    if (weakWho.isNotEmpty() && n > 0 && Random.nextDouble() < 0.75) {
-        val (t, wq) = weakWho.random()
+    val allowed = rtTextChoices(texts, kind, keyOf)
+    val who = weakWho.filter { it.first in allowed }
+    if (who.isNotEmpty() && n > 0 && Random.nextDouble() < 0.75) {
+        val (t, wq) = who.random()
+        rtTextShown(kind, t)
         val rest = pickWeak(texts[t].qs.indices.filter { it != wq }, n - 1) { rtScore(keyOf(t, it)) }
         return (rest + wq).sorted().map { RtItem(kind, keyOf(t, it), t, it) }
     }
-    val t = texts.indices.minBy { t -> texts[t].qs.indices.map { rtScore(keyOf(t, it)) }.average() + Random.nextDouble() * 0.3 }
+    val t = allowed.minBy { t -> texts[t].qs.indices.map { rtScore(keyOf(t, it)) }.average() + Random.nextDouble() * 0.3 }
+    rtTextShown(kind, t)
     val qs = pickWeak(texts[t].qs.indices.toList(), n) { rtScore(keyOf(t, it)) }.sorted()
     return qs.map { RtItem(kind, keyOf(t, it), t, it) }
+}
+
+/*
+ * Texts take turns (Daniel 26.12: she knew the first five texts by heart, in Hebrew too).
+ * The text she has seen least comes next; a text rests for 3 rounds after it came; a text
+ * she has learned (every question at level 4) comes back only now and then.
+ */
+private const val RT_ROUND_KEY = "rt:round"
+/** The first five texts of each kind came in many rounds before counting started. */
+private const val RT_OLD_TEXTS = 5
+private fun rtTextTag(kind: RtKind) = if (kind == RtKind.LISTEN) "ls" else "rd"
+private fun rtTextSeenKey(kind: RtKind, t: Int) = "rt:${rtTextTag(kind)}seen:$t"
+private fun rtTextLastKey(kind: RtKind, t: Int) = "rt:${rtTextTag(kind)}last:$t"
+fun rtTextSeen(kind: RtKind, t: Int): Int = Store.levels[rtTextSeenKey(kind, t)] ?: if (t < RT_OLD_TEXTS) 8 else 0
+
+private fun rtTextChoices(texts: List<RtText>, kind: RtKind, keyOf: (Int, Int) -> String): List<Int> {
+    val round = rtLevel(RT_ROUND_KEY)
+    val rested = texts.indices.filter { val last = rtLevel(rtTextLastKey(kind, it)); last == 0 || round - last > 3 }
+        .ifEmpty { texts.indices.toList() }
+    val learning = rested.filter { t -> texts[t].qs.indices.any { rtLevel(keyOf(t, it)) < 4 } }
+    val pool = if (learning.isEmpty() || Random.nextDouble() < 0.15) rested else learning
+    val least = pool.minOf { rtTextSeen(kind, it) }
+    return pool.filter { rtTextSeen(kind, it) == least }
+}
+
+private fun rtTextShown(kind: RtKind, t: Int) {
+    Store.levels[rtTextSeenKey(kind, t)] = rtTextSeen(kind, t) + 1
+    Store.levels[rtTextLastKey(kind, t)] = rtLevel(RT_ROUND_KEY)
 }
 
 /** The bank sentence for a word (a random one if there are a few). */
@@ -248,6 +280,7 @@ private fun wordItems(n: Int): List<RtItem> {
 fun buildRtRound(): List<RtItem> {
     val weak = rtWeakestPart()
     fun n(p: RtPart, base: Int) = base + if (p == weak) 1 else 0
+    Store.levels[RT_ROUND_KEY] = rtLevel(RT_ROUND_KEY) + 1
     val out = mutableListOf<RtItem>()
     out += textItems(RT_LISTEN, RtKind.LISTEN, n(RtPart.LISTEN, 2), ::rtListenKey, whoFirst = true)
     out += wordItems(n(RtPart.BANK, 8))
@@ -282,6 +315,9 @@ private fun rtSortWeak(i: Int) = rtScore(rtSortKey(i)) - minOf(rtLevel(rtSortMis
 
 private fun rtRecord(item: RtItem, ok: Boolean, pts: Int, levelUp: Boolean = true) {
     val l = rtLevel(item.key)
+    // For the stats: a question she never answered before, and a text she sees for the first time (real reading, not memory).
+    val firstQ = !Store.levels.containsKey(item.key)
+    val newText = if (item.kind == RtKind.LISTEN || item.kind == RtKind.READ) rtTextSeen(item.kind, item.a) <= 1 else null
     if (item.kind == RtKind.SORT || item.kind == RtKind.VERB_ADJ) {
         val mk = rtSortMissKey(item.a)
         Store.levels[mk] = if (ok) maxOf(rtLevel(mk) - 1, 0) else rtLevel(mk) + 2
@@ -295,7 +331,7 @@ private fun rtRecord(item: RtItem, ok: Boolean, pts: Int, levelUp: Boolean = tru
     if (ok && item.word.isNotEmpty() && rtTaps(item.word) > 0) Store.levels["rt:tap:${item.word}"] = rtTaps(item.word) / 2
     if (!Office.earn(pts)) Store.points = maxOf(0, Store.points + pts)
     Store.save()
-    Stats.answered(item.key, ok, pts)
+    Stats.answered(item.key, ok, pts, firstQ, newText)
 }
 
 /** The round in progress: goes on where she was (after turning the phone or leaving), new one each day or after it ends. */
@@ -400,7 +436,7 @@ fun RetestRound(onExit: () -> Unit, onHouse: () -> Unit, onAgain: () -> Unit, on
                 val buddy = remember { randomBuddy() }
                 CompositionLocalProvider(LocalBuddy provides buddy) {
                     RtQuestion(item) { ok, pts, up ->
-                        RtTap.open = ""
+                        RtTap.nextQuestion()
                         rtRecord(item, ok, pts, up)
                         if (ok) ss.correct++
                         ss.earned += maxOf(pts, 0)
@@ -766,7 +802,8 @@ fun RtShort(word: String, onDone: (Boolean, Int, Boolean) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TestHeading("Complete the sentence.", "איזו מילה מתאימה למשפט?")
         EnglishLine(sentence, 24)
-        RtOptions(options, options.indexOf(word), chosen) {
+        // The answers are the words being tested: tapping one reads it out but does not translate it.
+        RtOptions(options, options.indexOf(word), chosen, translate = false) {
             chosen = it
             Stats.picked(options[it])
             Speaker.speak(sentence.replace("___", word).replace(Regex("\\(.*\\)"), ""))
@@ -810,8 +847,8 @@ fun RtBankQ(bank: RtBank, si: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
                             .clickable(enabled = result == null) { selected = b; Speaker.speak(b) }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        // Tapping the word also shows its Hebrew (logged).
-                        TapText(b, "bank", "bank:$b", 19, if (bg == Green || bg == Red) Color.White else Ink, bold = true, fill = false,
+                        // The bank words are what is tested: no Hebrew bubble until she has answered (Daniel 26.12).
+                        TapText(b, "bank", "bank:$b", 19, if (bg == Green || bg == Red) Color.White else Ink, bold = true, fill = false, translate = result != null,
                             onWord = { if (result == null) selected = b })
                     }
                 }
@@ -1205,6 +1242,11 @@ private fun RtTip(title: String, vararg lines: String) {
 /** The word whose Hebrew bubble is open ("" = none). */
 object RtTap {
     var open by mutableStateOf("")
+    /** What the open bubble says. */
+    var msg by mutableStateOf("")
+    /** Words already translated in this question: each word once per question (Daniel 26.12). */
+    val used = mutableSetOf<String>()
+    fun nextQuestion() { open = ""; used.clear() }
 }
 
 /**
@@ -1215,7 +1257,7 @@ object RtTap {
 @Composable
 fun TapText(
     text: String, where: String, id: String, fontSize: Int = 20, color: Color = Ink, bold: Boolean = false,
-    onWord: (() -> Unit)? = null, fill: Boolean = true, modifier: Modifier = Modifier,
+    onWord: (() -> Unit)? = null, fill: Boolean = true, modifier: Modifier = Modifier, translate: Boolean = true,
 ) {
     val lift = with(LocalDensity.current) { 52.dp.roundToPx() }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -1230,9 +1272,22 @@ fun TapText(
                         modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (open) Color(0xFFFFF0A8) else Color.Transparent)
                             .clickable(enabled = word) {
                                 onWord?.invoke()
-                                RtTap.open = wid
                                 Speaker.speak(rtClean(w))
-                                rtTapped(w, rtTranslate(w), where)
+                                // Less needless translating (Daniel 26.12): not the answers of word questions,
+                                // not basic words, and each word only once in a question.
+                                if (!translate) return@clickable
+                                val c = rtClean(w)
+                                RtTap.msg = when {
+                                    c in RT_BASIC -> "מילה בסיסית, את כבר יודעת אותה 💪"
+                                    c in RtTap.used -> "כבר תרגמת אותה בשאלה הזאת 🙂"
+                                    else -> rtTranslate(w) ?: "אין לי תרגום למילה הזאת"
+                                }
+                                RtTap.open = wid
+                                when {
+                                    c in RT_BASIC -> Stats.tapped(c, "", "$where-basic")
+                                    c in RtTap.used -> Stats.tapped(c, "", "$where-again")
+                                    else -> { RtTap.used += c; rtTapped(w, rtTranslate(w), where) }
+                                }
                             },
                     )
                     if (open) {
@@ -1241,7 +1296,7 @@ fun TapText(
                             onDismissRequest = { if (RtTap.open == wid) RtTap.open = "" },
                         ) {
                             Text(
-                                rtTranslate(w) ?: "אין לי תרגום למילה הזאת",
+                                RtTap.msg,
                                 fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White,
                                 modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF5B3FD0))
                                     .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -1257,7 +1312,7 @@ fun TapText(
 
 /** English answers, one per line: tap to mark (also by tapping a word, which shows its Hebrew), then check. */
 @Composable
-private fun RtOptions(options: List<String>, answer: Int, chosen: Int, enabled: Boolean = true, onPick: (Int) -> Unit) {
+private fun RtOptions(options: List<String>, answer: Int, chosen: Int, enabled: Boolean = true, translate: Boolean = true, onPick: (Int) -> Unit) {
     var selected by remember(options) { mutableIntStateOf(-1) }
     options.forEachIndexed { i, o ->
         val marked = chosen < 0 && i == selected
@@ -1274,7 +1329,7 @@ private fun RtOptions(options: List<String>, answer: Int, chosen: Int, enabled: 
                 .padding(vertical = 14.dp, horizontal = 14.dp),
         ) {
             TapText(o, "option", "opt$i:$o", 20, if (bg == Green || bg == Red) Color.White else Ink, bold = true,
-                onWord = { if (chosen < 0) selected = i })
+                onWord = { if (chosen < 0) selected = i }, translate = translate || chosen >= 0)
         }
     }
     if (chosen < 0) BigButton(

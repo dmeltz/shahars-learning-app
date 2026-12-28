@@ -128,7 +128,7 @@ object Stats {
     }
 
     /** Called by Store when an answer is scored. */
-    fun answered(key: String, ok: Boolean, pts: Int) {
+    fun answered(key: String, ok: Boolean, pts: Int, firstQ: Boolean? = null, newText: Boolean? = null) {
         // Parent device = test mode: parents' tries must not enter the kids' stats.
         if (!::app.isInitialized || Store.parentDevice) return
         try {
@@ -147,6 +147,8 @@ object Stats {
                 .put("picked", JSONArray(picks))
                 .put("tapped", JSONArray(taps))
                 .apply {
+                    if (firstQ != null) put("firstQ", firstQ)
+                    if (newText != null) put("newText", newText)
                     // Listening / reading: the speed it was read at, and whether it was her own choice.
                     if (key.startsWith("rt:ls:") || key.startsWith("rt:rd:"))
                         put("speed", rtSpeechPercent()).put("speedOwn", rtLevel(RT_SPEED_OWN_KEY) > 0)
