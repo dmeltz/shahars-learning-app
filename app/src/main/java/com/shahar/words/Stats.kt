@@ -184,16 +184,24 @@ object Stats {
     }
 
     // ----- Screen time: how long each kid spends learning vs. in the house and the shop -----
-    // Each visit to the app (until it goes to the background) becomes one file per kid,
+    // While the app is open the time so far is sent every LIVE_MINUTES (Daniel: to follow her play as it happens),
+    // and the rest when it goes to the background. Each such part of a visit is one file per kid,
     // stats/<profile>/<YYYY-MM>/<start>_time.jsonl:
-    //   {"type":"visit", profile, start, build, device}
+    //   {"type":"visit", profile, start, build, device, continues}   continues = same visit as the file before it
     //   {"type":"time", screen, kind, start, seconds}   one per stay on a screen (kind = learn/house/shop/other)
-    //   {"type":"end", learn, house, shop, other}       total seconds per kind
+    //   {"type":"practice", area, start, answers, correct}   only if a round is still running: how it goes so far
+    //       (its answers come in the round's own file when it ends; don't count them twice)
+    //   {"type":"end", learn, house, shop, other}       total seconds per kind, of this part only
+
+    /** How often the time is sent while the app stays open. */
+    const val LIVE_MINUTES = 5L
 
     private var segScreen = ""
     private var segProfile = ""
     private var segStart = 0L
     private val segs = mutableListOf<Pair<String, JSONObject>>()
+    /** Part of this visit was already queued by [liveScreen]. */
+    private var continues = false
 
     fun kindOf(screen: String) = when (screen) {
         "Practice", "Phonics", "Prep", "Science", "Dictation", "Retest" -> "learn"
@@ -225,8 +233,32 @@ object Stats {
         segStart = 0L
     }
 
+    /** The app is still open: queue the time so far for upload and keep counting from now. */
+    fun liveScreen() {
+        queueTime()
+        continues = true
+        resumeScreen()
+    }
+
     /** The app went to the background: end the current stay and queue the visit for upload. */
     fun pauseScreen() {
+        queueTime()
+        continues = false
+    }
+
+    /** The round running right now, in short, or null. */
+    private fun roundSoFar(profile: String): JSONObject? {
+        val f = openFile()
+        if (!f.exists()) return null
+        val lines = f.readLines().filter { it.isNotBlank() }.map { JSONObject(it) }
+        val header = lines.first()
+        if (header.optString("profile") != profile) return null
+        val answers = lines.filter { it.optString("type") == "answer" }
+        return JSONObject().put("type", "practice").put("area", header.optString("area")).put("start", header.optString("start"))
+            .put("answers", answers.size).put("correct", answers.count { it.optBoolean("ok") })
+    }
+
+    private fun queueTime() {
         if (!::app.isInitialized) return
         try {
             endSegment()
@@ -237,11 +269,16 @@ object Stats {
                 list.forEach { sums[it.optString("kind")] = (sums[it.optString("kind")] ?: 0L) + it.optLong("seconds") }
                 val text = buildString {
                     append(JSONObject().put("type", "visit").put("profile", profile).put("start", start)
-                        .put("build", Updater.currentBuild(app)).put("device", "${Build.MANUFACTURER} ${Build.MODEL}").toString() + "\n")
+                        .put("build", Updater.currentBuild(app)).put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
+                        .put("continues", continues).toString() + "\n")
                     list.forEach { append(it.toString() + "\n") }
+                    roundSoFar(profile)?.let { append(it.toString() + "\n") }
                     append(JSONObject().put("type", "end").apply { sums.forEach { (k, v) -> put(k, v) } }.toString() + "\n")
                 }
-                File(outDir(), "${profile}__${start}_time.jsonl").writeText(text)
+                // Written under another name first: an upload may be running and must not take half a file.
+                val tmp = File(outDir(), "${profile}__${start}_time.tmp")
+                tmp.writeText(text)
+                tmp.renameTo(File(outDir(), "${profile}__${start}_time.jsonl"))
             }
         } catch (e: Exception) {
             // Never let data collection break the app.
