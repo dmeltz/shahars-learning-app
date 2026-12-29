@@ -63,6 +63,11 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 val Pink = Color(0xFFFF5C9A)
@@ -90,6 +95,16 @@ class MainActivity : ComponentActivity() {
         Reminder.schedule(this)
         WordsWidget.updateAll(this)
         Report.flush(this)
+        // While the app is on screen, send the activity every few minutes, not only when she leaves.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    delay(Stats.LIVE_MINUTES * 60_000)
+                    Stats.liveScreen()
+                    Report.flush(this@MainActivity)
+                }
+            }
+        }
         startPractice = intent?.getBooleanExtra(EXTRA_PRACTICE, false) == true
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
