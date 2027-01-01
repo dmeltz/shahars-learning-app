@@ -182,5 +182,5 @@ fun boniLines(): List<String> = listOf(
     "כל תשובה נכונה בעבודה = נקודות, והבוס הופך אותן לשקלים 💰",
     "flower = פרח 🌸",
     Store.g("הופ הופ! בואי נתאמן ביחד!", "הופ הופ! בוא נתאמן ביחד!"),
-    if (Store.isTomer) "ice cream = גלידה. יאמי!" else "candy = ממתק. יאמי!",
+    if (Store.isTomer) "ice cream = גלידה. יאמי!" else "candy = סוכרייה. יאמי!",
 )
