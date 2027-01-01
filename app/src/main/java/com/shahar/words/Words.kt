@@ -13,7 +13,7 @@ val WORDS = listOf(
     Word("August", "אוגוסט"),
     Word("bathroom", "חדר אמבטיה"),
     Word("building", "בניין"),
-    Word("candy", "ממתק"),
+    Word("candy", "סוכרייה, ממתק"),
     Word("card", "כרטיס"),
     Word("classroom", "כיתה"),
     Word("date", "תאריך"),

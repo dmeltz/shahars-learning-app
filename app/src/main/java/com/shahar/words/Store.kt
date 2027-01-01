@@ -68,7 +68,7 @@ val SHOP = listOf(
     ShopItem("cake", "🎂", "עוגה", "cake", 200, 44, wall = false, room = 1),
     ShopItem("teapot", "🫖", "קנקן תה", "teapot", 180, 44, wall = false, room = 1),
     ShopItem("watermelon", "🍉", "אבטיח", "watermelon", 90, 44, wall = false, room = 1),
-    ShopItem("candy", "🍭", "ממתק", "candy", 80, 40, wall = false, room = 1),
+    ShopItem("candy", "🍭", "סוכרייה", "candy", 80, 40, wall = false, room = 1),
     ShopItem("cupcake", "🧁", "קאפקייק", "cupcake", 110, 40, wall = false, room = 1),
     ShopItem("candle", "🕯️", "נר", "candle", 90, 40, wall = true, room = 1),
     ShopItem("sofa", "🛋️", "ספה", "sofa", 350, 64, wall = false, room = 2),
