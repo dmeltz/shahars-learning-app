@@ -59,7 +59,7 @@ import org.json.JSONObject
 enum class WorkTask(val emoji: String, val title: String, val screen: Screen) {
     SCIENCE("🔬", "מדעים: הכנה למבחן", Screen.Science),
     DICTATION("📝", "הכתבה באנגלית (18.12)", Screen.Dictation),
-    RETEST("📘", "מבחן חוזר באנגלית (4.1)", Screen.Retest),
+    RETEST("📘", "מבחן חוזר באנגלית (7.1)", Screen.Retest),
     ENGLISH("🔤", "אנגלית", Screen.Practice),
     PHONICS("🔡", "צלילים וקריאה", Screen.Phonics),
     PREP("🧠", "הכנה למבחן המחוננים", Screen.Prep),
@@ -161,7 +161,7 @@ object Office {
         if (Store.scienceSoon) { add(WorkTask.SCIENCE); return@buildList }
         // Until Shahar's English dictation (18.12, test day included) the boss gives only dictation practice.
         if (Store.dictationSoon) { add(WorkTask.DICTATION); return@buildList }
-        // Until Shahar's English retest (4.1.2027, test day included) the boss gives only retest practice (Daniel).
+        // Until Shahar's English retest (7.1.2027, test day included) the boss gives only retest practice (Daniel).
         if (Store.retestSoon) { add(WorkTask.RETEST); return@buildList }
         // Tomer: the one he knows least comes first.
         if (Store.isTomer) addAll(listOf(WorkTask.ENGLISH, WorkTask.PHONICS, WorkTask.PREP).sortedBy { jobScore(it) })
@@ -208,7 +208,7 @@ object Office {
             }
             WorkTask.RETEST -> {
                 val weak = rtWeakestPart()
-                "בוקר טוב ${Store.name}! ב-4.1 יש לך מבחן חוזר באנגלית 📘 היום נתאמן על כל חלקי המבחן, ויותר על ${weak.emoji} ${weak.title}. $go למשרד שלך ו$sit מול המחשב"
+                "בוקר טוב ${Store.name}! ב-7.1 יש לך מבחן חוזר באנגלית 📘 היום נתאמן על כל חלקי המבחן, ויותר על ${weak.emoji} ${weak.title}. $go למשרד שלך ו$sit מול המחשב"
             }
             WorkTask.ENGLISH -> "בוקר טוב ${Store.name}! היום עובדים על אנגלית 🔤 $go למשרד שלך ו$sit מול המחשב"
             WorkTask.PHONICS -> {

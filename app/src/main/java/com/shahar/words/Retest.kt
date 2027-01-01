@@ -59,7 +59,7 @@ import kotlinx.coroutines.delay
 import kotlin.random.Random
 
 /*
- * Shahar's English retest (4.1.2027): practice in the shape of the first test (content in RetestData.kt).
+ * Shahar's English retest (7.1.2027): practice in the shape of the first test (content in RetestData.kt).
  *
  * A round goes through the test's parts in order: listening, vocabulary, question words, reading,
  * writing. Inside each part the weakest items come up most, and the part she knows least gets one

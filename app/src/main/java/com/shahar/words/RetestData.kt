@@ -3,7 +3,7 @@ package com.shahar.words
 import java.time.LocalDate
 
 /*
- * Content for Shahar's English retest (מועד ב') on 4.1.2027, built like the first test
+ * Content for Shahar's English retest (מועד ב') on 7.1.2027 (moved from 4.1), built like the first test
  * ("English Diagnostic Test 5th Grade"): listening to an announcement, vocabulary (complete
  * sentences from a word bank, sort words into columns, choose the picture), reading texts
  * (True/False, choose, complete, answer), question words, and writing with There is / There are.
@@ -15,8 +15,8 @@ import java.time.LocalDate
  * end of a list (ids are indexes).
  */
 
-/** Monday 4.1.2027. */
-val SHAHAR_RETEST: Long = LocalDate.of(2027, 1, 4).toEpochDay()
+/** Thursday 7.1.2027 (moved from 4.1, Daniel 1.1). */
+val SHAHAR_RETEST: Long = LocalDate.of(2027, 1, 7).toEpochDay()
 
 /** The parts of the test (and of a practice round). */
 enum class RtPart(val key: String, val title: String, val emoji: String) {
