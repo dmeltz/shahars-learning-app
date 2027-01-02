@@ -813,10 +813,17 @@ fun RtShort(word: String, onDone: (Boolean, Int, Boolean) -> Unit) {
             val miss = Store.miss(10)
             RtResult(ok, 4, "$word = ${rtHe(word)}")
             EnglishLine(sentence.replace("___", word), 20, Color(0xFF1F8A57))
+            RtSentHe(sentence.replace("___", word))
             Text("${word} = ${rtHe(word)}", fontSize = 17.sp, color = Purple, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             NextButton { onDone(ok, if (ok) 4 else -miss, true) }
         }
     }
+}
+
+/** The whole sentence in Hebrew, only after she answered (Shahar asked, report 2.1; before would give the answer away). */
+@Composable
+fun RtSentHe(sentence: String) {
+    rtSentHe(sentence)?.let { Text("בעברית: $it", fontSize = 18.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
 }
 
 /** Step 3, like the test: a sentence and the whole word bank. Tap a word, then check. */
@@ -862,6 +869,7 @@ fun RtBankQ(bank: RtBank, si: Int, onDone: (Boolean, Int, Boolean) -> Unit) {
         } else {
             RtResult(r, 5, "המילה המתאימה: $word (${rtHe(word)})")
             EnglishLine(sentence.replace("___", word), 20, Color(0xFF1F8A57))
+            RtSentHe(sentence.replace("___", word))
             if (!r) selected?.let { Text("$it = ${rtHe(it)}, וזה לא מתאים כאן", fontSize = 16.sp, color = Ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
             NextButton { onDone(r, if (r) 5 else 0, true) }
         }
